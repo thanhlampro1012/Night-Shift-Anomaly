@@ -1,0 +1,6 @@
+# Roblox & Rojo build outputs
+*.rbxl.lock
+*.rbxlx.lock
+/build/
+.DS_Store
+Thumbs.db
