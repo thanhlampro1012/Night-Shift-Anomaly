@@ -131,9 +131,48 @@ end
 if localPlayer:GetAttribute("SfxVolumeScale") == nil then
 	localPlayer:SetAttribute("SfxVolumeScale", 1.0)
 end
+if localPlayer:GetAttribute("BgmVolumeScale") == nil then
+	localPlayer:SetAttribute("BgmVolumeScale", 0.7)
+end
 if localPlayer:GetAttribute("LowSpecMode") == nil then
 	localPlayer:SetAttribute("LowSpecMode", false)
 end
+
+local bgmGroup = Instance.new("SoundGroup")
+bgmGroup.Name = "NSA_BGM"
+bgmGroup.Parent = horrorOverlayGui
+
+local ambientBgmSound = Instance.new("Sound")
+ambientBgmSound.Name = "NightShiftAmbientBgm"
+ambientBgmSound.SoundId = "rbxasset://sounds/bass.wav"
+ambientBgmSound.Looped = true
+ambientBgmSound.Volume = 0.08
+ambientBgmSound.PlaybackSpeed = 0.52
+ambientBgmSound.SoundGroup = bgmGroup
+ambientBgmSound.Parent = horrorOverlayGui
+
+local bgmEq = Instance.new("EqualizerSoundEffect")
+bgmEq.LowGain = 3
+bgmEq.MidGain = -4
+bgmEq.HighGain = -12
+bgmEq.Parent = ambientBgmSound
+
+local function applyBgmVolume()
+	local rawScale = localPlayer:GetAttribute("BgmVolumeScale")
+	local scale = if typeof(rawScale) == "number" then math.clamp(rawScale, 0, 1) else 0.7
+	bgmGroup.Volume = scale
+	if scale <= 0.01 then
+		if ambientBgmSound.IsPlaying then
+			ambientBgmSound:Pause()
+		end
+	elseif not ambientBgmSound.IsPlaying then
+		pcall(function()
+			ambientBgmSound:Play()
+		end)
+	end
+end
+localPlayer:GetAttributeChangedSignal("BgmVolumeScale"):Connect(applyBgmVolume)
+applyBgmVolume()
 
 local function scaleSingleSound(snd: Sound, scale: number)
 	local baseVol = snd:GetAttribute("BaseSfxVolume")

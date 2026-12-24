@@ -16,6 +16,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local LocaleConfig = require(Shared:WaitForChild("LocaleConfig"))
 local RemotesInit = require(Shared:WaitForChild("RemotesInit"))
+local HudLayout = require(script.Parent:WaitForChild("HudLayout"))
+local WaypointController = require(script.Parent:WaitForChild("WaypointController"))
 
 local currentLang: LocaleConfig.LanguageCode = LocaleConfig.DetectDefaultLanguage()
 local function L(key: string): string
@@ -747,22 +749,89 @@ table.sort(sortedSkins, function(a: GameConfig.FlashlightSkinSpec, b: GameConfig
 	return a.Order < b.Order
 end)
 
+local function makeFlashlightSkinViewport(parent: Instance, spec: GameConfig.FlashlightSkinSpec): (ViewportFrame, Model)
+	local vp = Instance.new("ViewportFrame")
+	vp.Name = "Preview3D_" .. spec.Id
+	vp.Size = UDim2.fromOffset(52, 42)
+	vp.Position = UDim2.fromOffset(0, 3)
+	vp.BackgroundColor3 = Color3.fromRGB(16, 20, 28)
+	vp.Ambient = Color3.fromRGB(215, 222, 238)
+	vp.LightColor = Color3.fromRGB(255, 255, 255)
+	vp.LightDirection = Vector3.new(-1, -1, -1)
+	vp.BorderSizePixel = 0
+	vp.ZIndex = 12
+	vp.Parent = parent
+	roundCorner(vp, 7)
+	local vpStroke = Instance.new("UIStroke")
+	vpStroke.Color = spec.BeamColor
+	vpStroke.Thickness = 1.4
+	vpStroke.Parent = vp
+
+	local wm = Instance.new("WorldModel")
+	wm.Parent = vp
+	local model = Instance.new("Model")
+	model.Name = "FlashlightPreview"
+
+	local function addPart(name: string, size: Vector3, col: Color3, mat: Enum.Material, offset: CFrame, transp: number?): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = col
+		p.Material = mat
+		p.Anchored = true
+		p.CanCollide = false
+		p.CFrame = offset
+		p.Transparency = transp or 0
+		p.Parent = model
+		return p
+	end
+
+	local handle = addPart("Handle", Vector3.new(0.42, 0.42, 1.3), Color3.fromRGB(30, 36, 48), Enum.Material.Metal, CFrame.new(0, 0, 0.25))
+	addPart("Head", Vector3.new(0.66, 0.66, 0.45), Color3.fromRGB(52, 60, 74), Enum.Material.Metal, CFrame.new(0, 0, -0.52))
+	addPart("Lens", Vector3.new(0.56, 0.56, 0.10), spec.BeamColor, Enum.Material.Neon, CFrame.new(0, 0, -0.76))
+	addPart("BeamCone", Vector3.new(0.95, 0.95, 1.15), spec.BeamColor, Enum.Material.Neon, CFrame.new(0, 0, -1.35), 0.72)
+	addPart("GripRing", Vector3.new(0.46, 0.46, 0.16), spec.BeamColor, Enum.Material.Neon, CFrame.new(0, 0, 0.15))
+	model.PrimaryPart = handle
+	model.Parent = wm
+
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 42
+	cam.CFrame = CFrame.lookAt(Vector3.new(1.85, 0.85, -1.95), Vector3.new(0, 0, -0.25))
+	cam.Parent = vp
+	vp.CurrentCamera = cam
+	return vp, model
+end
+
 local skinButtonsById: { [string]: { Btn: TextButton, Spec: GameConfig.FlashlightSkinSpec } } = {}
+local skinPreviewModels: { Model } = {}
 for _, spec in ipairs(sortedSkins) do
 	local skinIdCapture = spec.Id
-	local btn = addShopItem(spec.DisplayNameVI, Color3.fromRGB(46, 56, 72), function()
+	shopItemOrder += 1
+	local row = Instance.new("Frame")
+	row.Name = "SkinRow_" .. spec.Id
+	row.LayoutOrder = shopItemOrder
+	row.Size = UDim2.new(1, -8, 0, 48)
+	row.BackgroundTransparency = 1
+	row.ZIndex = 11
+	row.Parent = modalScroll
+	local _vp, flModel = makeFlashlightSkinViewport(row, spec)
+	table.insert(skinPreviewModels, flModel)
+
+	local btn = Instance.new("TextButton")
+	btn.Position = UDim2.fromOffset(58, 2)
+	btn.Size = UDim2.new(1, -58, 0, 44)
+	btn.BackgroundColor3 = Color3.fromRGB(46, 56, 72)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 12
+	btn.TextWrapped = true
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.Text = spec.DisplayNameVI
+	btn.ZIndex = 12
+	btn.Parent = row
+	roundCorner(btn, 8)
+	btn.Activated:Connect(function()
 		RemotesInit.GetEvent("FlashlightSkinRequest"):FireServer(skinIdCapture)
 	end)
-	local swatch = Instance.new("Frame")
-	swatch.Name = "ColorSwatch"
-	swatch.AnchorPoint = Vector2.new(0, 0.5)
-	swatch.Position = UDim2.new(0, 8, 0.5, 0)
-	swatch.Size = UDim2.fromOffset(14, 14)
-	swatch.BackgroundColor3 = spec.BeamColor
-	swatch.BorderSizePixel = 0
-	swatch.ZIndex = 12
-	swatch.Parent = btn
-	roundCorner(swatch, 7)
 
 	skinButtonsById[spec.Id] = {
 		Btn = btn,
@@ -1448,7 +1517,7 @@ local settingsModal, settingsHeader = createCenterModal(
 	"PlayerSettingsModal",
 	L("SettingsHeader"),
 	430,
-	246,
+	294,
 	Color3.fromRGB(125, 215, 255)
 )
 
@@ -1513,11 +1582,58 @@ local function makeSettingsToggleBtn(yPos: number, text: string, bg: Color3): Te
 	return b
 end
 
-local btnCameraShake = makeSettingsToggleBtn(94, L("BtnShakeOn"), Color3.fromRGB(48, 66, 86))
-local btnLowSpec = makeSettingsToggleBtn(142, L("SettingLowSpecOff"), Color3.fromRGB(52, 58, 72))
-local btnLanguage = makeSettingsToggleBtn(190, L("LangBtn"), Color3.fromRGB(42, 82, 118))
+local bgmRow = Instance.new("Frame")
+bgmRow.Position = UDim2.fromOffset(14, 92)
+bgmRow.Size = UDim2.new(1, -28, 0, 38)
+bgmRow.BackgroundColor3 = Color3.fromRGB(24, 30, 40)
+bgmRow.ZIndex = 11
+bgmRow.Parent = settingsModal
+roundCorner(bgmRow, 8)
+
+local bgmLabel = Instance.new("TextLabel")
+bgmLabel.Position = UDim2.fromOffset(12, 0)
+bgmLabel.Size = UDim2.new(1, -132, 1, 0)
+bgmLabel.BackgroundTransparency = 1
+bgmLabel.Font = Enum.Font.GothamBold
+bgmLabel.TextSize = 12
+bgmLabel.TextXAlignment = Enum.TextXAlignment.Left
+bgmLabel.TextColor3 = Color3.fromRGB(230, 242, 255)
+bgmLabel.Text = string.format(L("SettingBgmFmt"), 70)
+bgmLabel.ZIndex = 12
+bgmLabel.Parent = bgmRow
+
+local btnBgmDown = Instance.new("TextButton")
+btnBgmDown.AnchorPoint = Vector2.new(1, 0.5)
+btnBgmDown.Position = UDim2.new(1, -64, 0.5, 0)
+btnBgmDown.Size = UDim2.fromOffset(50, 28)
+btnBgmDown.BackgroundColor3 = Color3.fromRGB(72, 82, 98)
+btnBgmDown.Font = Enum.Font.GothamBold
+btnBgmDown.TextSize = 12
+btnBgmDown.TextColor3 = Color3.fromRGB(255, 255, 255)
+btnBgmDown.Text = "-25%"
+btnBgmDown.ZIndex = 12
+btnBgmDown.Parent = bgmRow
+roundCorner(btnBgmDown, 7)
+
+local btnBgmUp = Instance.new("TextButton")
+btnBgmUp.AnchorPoint = Vector2.new(1, 0.5)
+btnBgmUp.Position = UDim2.new(1, -8, 0.5, 0)
+btnBgmUp.Size = UDim2.fromOffset(50, 28)
+btnBgmUp.BackgroundColor3 = Color3.fromRGB(40, 145, 98)
+btnBgmUp.Font = Enum.Font.GothamBold
+btnBgmUp.TextSize = 12
+btnBgmUp.TextColor3 = Color3.fromRGB(255, 255, 255)
+btnBgmUp.Text = "+25%"
+btnBgmUp.ZIndex = 12
+btnBgmUp.Parent = bgmRow
+roundCorner(btnBgmUp, 7)
+
+local btnCameraShake = makeSettingsToggleBtn(140, L("BtnShakeOn"), Color3.fromRGB(48, 66, 86))
+local btnLowSpec = makeSettingsToggleBtn(188, L("SettingLowSpecOff"), Color3.fromRGB(52, 58, 72))
+local btnLanguage = makeSettingsToggleBtn(236, L("LangBtn"), Color3.fromRGB(42, 82, 118))
 
 local sfxVolumeVal = 1.0
+local bgmVolumeVal = 0.7
 local lowSpecVal = false
 
 local function pushSettingsToServer()
@@ -1532,6 +1648,8 @@ end
 local function refreshSettingsButtons()
 	local pct = math.floor(sfxVolumeVal * 100 + 0.5)
 	sfxLabel.Text = string.format(L("SettingSfxFmt"), pct)
+	local bgmPct = math.floor(bgmVolumeVal * 100 + 0.5)
+	bgmLabel.Text = string.format(L("SettingBgmFmt"), bgmPct)
 	local shakeOn = localPlayer:GetAttribute("CameraShakeEnabled") ~= false
 	btnCameraShake.Text = if shakeOn then L("BtnShakeOn") else L("BtnShakeOff")
 	btnCameraShake.BackgroundColor3 = if shakeOn then Color3.fromRGB(48, 78, 96) else Color3.fromRGB(46, 50, 62)
@@ -1552,6 +1670,18 @@ btnSfxUp.Activated:Connect(function()
 	localPlayer:SetAttribute("SfxVolumeScale", sfxVolumeVal)
 	refreshSettingsButtons()
 	pushSettingsToServer()
+end)
+
+btnBgmDown.Activated:Connect(function()
+	bgmVolumeVal = math.max(0, math.floor(bgmVolumeVal * 4 - 0.5) / 4)
+	localPlayer:SetAttribute("BgmVolumeScale", bgmVolumeVal)
+	refreshSettingsButtons()
+end)
+
+btnBgmUp.Activated:Connect(function()
+	bgmVolumeVal = math.min(1, math.floor(bgmVolumeVal * 4 + 1.5) / 4)
+	localPlayer:SetAttribute("BgmVolumeScale", bgmVolumeVal)
+	refreshSettingsButtons()
 end)
 
 btnLowSpec.Activated:Connect(function()
@@ -1811,6 +1941,142 @@ roundCorner(btnCctvExit, 7)
 
 local viewingCctv = false
 local latestIsBlackout = false
+local latestIsIntermission = true
+local profileLoaded = false
+local titleDismissed = false
+local titleOpenedAt = os.clock()
+
+local titleOverlay = Instance.new("Frame")
+titleOverlay.Name = "TitleOverlay"
+titleOverlay.Size = UDim2.fromScale(1, 1)
+titleOverlay.BackgroundColor3 = Color3.fromRGB(10, 12, 18)
+titleOverlay.BackgroundTransparency = 0.28
+titleOverlay.BorderSizePixel = 0
+titleOverlay.ZIndex = 60
+titleOverlay.Parent = gui
+
+local titleCard = Instance.new("Frame")
+titleCard.Name = "TitleCard"
+titleCard.AnchorPoint = Vector2.new(0.5, 0.5)
+titleCard.Position = UDim2.fromScale(0.5, 0.5)
+titleCard.Size = UDim2.fromOffset(430, 256)
+titleCard.BackgroundColor3 = Color3.fromRGB(16, 19, 24)
+titleCard.BackgroundTransparency = 0.06
+titleCard.ZIndex = 61
+titleCard.Parent = titleOverlay
+roundCorner(titleCard, 16)
+local tcStroke = Instance.new("UIStroke")
+tcStroke.Color = Color3.fromRGB(65, 165, 115)
+tcStroke.Thickness = 2
+tcStroke.Parent = titleCard
+
+local tcTitle = Instance.new("TextLabel")
+tcTitle.Position = UDim2.fromOffset(14, 18)
+tcTitle.Size = UDim2.new(1, -28, 0, 44)
+tcTitle.BackgroundTransparency = 1
+tcTitle.Font = Enum.Font.GothamBlack
+tcTitle.TextScaled = true
+tcTitle.TextColor3 = Color3.fromRGB(130, 245, 175)
+tcTitle.Text = L("TitleName")
+tcTitle.ZIndex = 62
+tcTitle.Parent = titleCard
+local tcTitleCap = Instance.new("UITextSizeConstraint")
+tcTitleCap.MinTextSize = 15
+tcTitleCap.MaxTextSize = 25
+tcTitleCap.Parent = tcTitle
+
+local tcSub = Instance.new("TextLabel")
+tcSub.Position = UDim2.fromOffset(16, 66)
+tcSub.Size = UDim2.new(1, -32, 0, 42)
+tcSub.BackgroundTransparency = 1
+tcSub.Font = Enum.Font.GothamMedium
+tcSub.TextScaled = true
+tcSub.TextWrapped = true
+tcSub.TextColor3 = Color3.fromRGB(226, 232, 240)
+tcSub.Text = L("TitleSub")
+tcSub.ZIndex = 62
+tcSub.Parent = titleCard
+local tcSubCap = Instance.new("UITextSizeConstraint")
+tcSubCap.MinTextSize = 11
+tcSubCap.MaxTextSize = 14
+tcSubCap.Parent = tcSub
+
+local tcStatus = Instance.new("TextLabel")
+tcStatus.Position = UDim2.fromOffset(16, 114)
+tcStatus.Size = UDim2.new(1, -32, 0, 24)
+tcStatus.BackgroundTransparency = 1
+tcStatus.Font = Enum.Font.GothamBold
+tcStatus.TextScaled = true
+tcStatus.TextColor3 = Color3.fromRGB(56, 189, 248)
+tcStatus.Text = L("TitleLoading")
+tcStatus.ZIndex = 62
+tcStatus.Parent = titleCard
+local tcStatusCap = Instance.new("UITextSizeConstraint")
+tcStatusCap.MinTextSize = 10
+tcStatusCap.MaxTextSize = 14
+tcStatusCap.Parent = tcStatus
+
+local btnPlayTitle = Instance.new("TextButton")
+btnPlayTitle.Name = "BtnPlayTitle"
+btnPlayTitle.Position = UDim2.new(0.16, 0, 0, 148)
+btnPlayTitle.Size = UDim2.new(0.68, 0, 0, 48)
+btnPlayTitle.BackgroundColor3 = Color3.fromRGB(71, 85, 105)
+btnPlayTitle.Font = Enum.Font.GothamBlack
+btnPlayTitle.TextSize = 15
+btnPlayTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+btnPlayTitle.Text = L("BtnPlayTitle")
+btnPlayTitle.ZIndex = 62
+btnPlayTitle.Parent = titleCard
+roundCorner(btnPlayTitle, 10)
+
+local btnTitleLang = Instance.new("TextButton")
+btnTitleLang.Name = "TitleLangBtn"
+btnTitleLang.Position = UDim2.new(0.26, 0, 0, 204)
+btnTitleLang.Size = UDim2.new(0.48, 0, 0, 40)
+btnTitleLang.BackgroundColor3 = Color3.fromRGB(42, 82, 118)
+btnTitleLang.Font = Enum.Font.GothamBold
+btnTitleLang.TextSize = 12
+btnTitleLang.TextColor3 = Color3.fromRGB(255, 255, 255)
+btnTitleLang.Text = L("TitleLangBtn")
+btnTitleLang.ZIndex = 62
+btnTitleLang.Parent = titleCard
+roundCorner(btnTitleLang, 8)
+
+local function refreshTitleTexts()
+	local ready = profileLoaded or (os.clock() - titleOpenedAt >= 5.0)
+	tcTitle.Text = L("TitleName")
+	tcSub.Text = L("TitleSub")
+	tcStatus.Text = if ready then L("TitleReady") else L("TitleLoading")
+	tcStatus.TextColor3 = if ready then Color3.fromRGB(74, 222, 128) else Color3.fromRGB(56, 189, 248)
+	btnPlayTitle.Text = L("BtnPlayTitle")
+	btnPlayTitle.BackgroundColor3 = if ready then Color3.fromRGB(22, 163, 74) else Color3.fromRGB(71, 85, 105)
+	btnTitleLang.Text = L("TitleLangBtn")
+end
+refreshTitleTexts()
+
+local camForTitle = Workspace.CurrentCamera
+if camForTitle then
+	local initL = HudLayout.compute(camForTitle.ViewportSize.X, camForTitle.ViewportSize.Y, UserInputService.TouchEnabled, 0)
+	titleCard.Size = UDim2.fromOffset(initL.titleCard.w, initL.titleCard.h)
+end
+
+topPanel.Visible = false
+btnPlayTitle.Activated:Connect(function()
+	if not profileLoaded and (os.clock() - titleOpenedAt) < 5.0 then
+		return
+	end
+	titleDismissed = true
+	titleOverlay.Visible = false
+	topPanel.Visible = true
+end)
+task.delay(5.2, function()
+	if not titleDismissed and titleOverlay.Parent then
+		refreshTitleTexts()
+	end
+end)
+gui.Destroying:Connect(function()
+	WaypointController.cleanup()
+end)
 local currentCctvIndex = 1
 local cctvAnchorPos: Vector3? = nil
 local activeCctvPrompt: ProximityPrompt? = nil
@@ -2304,8 +2570,19 @@ local function updateSingleWaypoint(
 	return true, sx, sy
 end
 
+local previewSpinAngle = 0
 RunService.RenderStepped:Connect(function(dt: number)
 	local now = os.clock()
+
+	if shopModal.Visible and localPlayer:GetAttribute("CameraShakeEnabled") ~= false then
+		previewSpinAngle += dt * 1.15
+		local rotCf = CFrame.new(0, 0, 0.25) * CFrame.Angles(0, previewSpinAngle, 0)
+		for _, m in ipairs(skinPreviewModels) do
+			if m.Parent then
+				m:PivotTo(rotCf)
+			end
+		end
+	end
 
 	-- (0) Điều khiển góc quay Camera CCTV 5 khu vực (tự thoát khi Sập Cầu Dao, bị Ngất, nấp Tủ hoặc rời xa quầy)
 	if viewingCctv then
@@ -2782,7 +3059,14 @@ local function applyLanguageUI()
 	for _, zUI in pairs(minimapZones) do
 		zUI.Label.Text = L(zUI.LocaleKey)
 	end
+	refreshTitleTexts()
 end
+
+btnTitleLang.Activated:Connect(function()
+	currentLang = if currentLang == "vi" then "en" else "vi"
+	applyLanguageUI()
+	pushSettingsToServer()
+end)
 
 btnLanguage.Activated:Connect(function()
 	currentLang = if currentLang == "vi" then "en" else "vi"
@@ -2793,6 +3077,12 @@ applyLanguageUI()
 
 local hasLoadedSavedSettings = false
 RemotesInit.GetEvent("PlayerPerksSync").OnClientEvent:Connect(function(perks: { [string]: unknown })
+	if not profileLoaded then
+		profileLoaded = true
+		if not titleDismissed then
+			refreshTitleTexts()
+		end
+	end
 	ownsEMF = perks.HasEMF == true
 	latestSabotageCharges = tonumber(perks.SabotageCharges) or 0
 	btnSabotage.Text = string.format(L("BtnSabotage"), latestSabotageCharges)
@@ -3024,6 +3314,12 @@ RemotesInit.GetEvent("ProgressionSync").OnClientEvent:Connect(function(rawData: 
 end)
 
 RemotesInit.GetEvent("ShiftStateUpdate").OnClientEvent:Connect(function(snap: { [string]: unknown })
+	if not profileLoaded then
+		profileLoaded = true
+		if not titleDismissed then
+			refreshTitleTexts()
+		end
+	end
 	local rawClockText = tostring(snap.ClockText or "00:00 AM")
 	local clockText = rawClockText
 	if rawClockText == "NGHỈ GIỮA CA" then
@@ -3108,6 +3404,8 @@ RemotesInit.GetEvent("ShiftStateUpdate").OnClientEvent:Connect(function(snap: { 
 
 	-- Kích hoạt nhãn chỉ hướng Tủ Sắt & Cầu Dao trong 5s đầu khi Sập Cầu Dao
 	latestIsBlackout = isBlackout
+	latestIsIntermission = not isShiftRunning
+	WaypointController.update(currentLang, latestIsBlackout, latestIsIntermission, lowSpecVal)
 	if isBlackout and not prevIsBlackout then
 		blackoutWaypointEndClock = os.clock() + BLACKOUT_WAYPOINT_DURATION
 	elseif not isBlackout then
