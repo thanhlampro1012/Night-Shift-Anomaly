@@ -5,6 +5,21 @@ local MonetizationConfig = {}
 
 MonetizationConfig.DEV_FREE_TEST_IN_STUDIO = true
 
+export type GamepassSpec = {
+	Id: number,
+	DisplayName: string,
+	DisplayNameEN: string,
+	PriceRobux: number,
+	Description: string,
+}
+
+export type ProductSpec = {
+	Id: number,
+	DisplayName: string,
+	PriceRobux: number,
+	RewardAction: string,
+}
+
 MonetizationConfig.GAMEPASSES = {
 	EMFDetectorPass = {
 		Id = 0,
@@ -27,7 +42,7 @@ MonetizationConfig.GAMEPASSES = {
 		PriceRobux = 79,
 		Description = "Tăng tốc độ chạy lên 19.5 để cắt đuôi Thực Thể khi sập cầu dao",
 	},
-}
+} :: { [string]: GamepassSpec }
 
 MonetizationConfig.PRODUCTS = {
 	BecomeMonsterNext = {
@@ -48,6 +63,6 @@ MonetizationConfig.PRODUCTS = {
 		PriceRobux = 29,
 		RewardAction = "ReviveStaff",
 	},
-}
+} :: { [string]: ProductSpec }
 
 return MonetizationConfig

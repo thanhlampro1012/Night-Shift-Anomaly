@@ -617,15 +617,17 @@ giftcodeInput.FocusLost:Connect(function(enterPressed: boolean)
 	end
 end)
 
-RemotesInit.GetEvent("RedeemGiftcodeResult").OnClientEvent:Connect(function(isOk: any, msg: any)
+RemotesInit.GetEvent("RedeemGiftcodeResult").OnClientEvent:Connect(function(isOk: unknown, msg: unknown)
 	local okFlag = isOk == true
 	local renderedMsg = ""
-	if typeof(msg) == "table" and typeof(msg.Key) == "string" then
-		renderedMsg = LocaleConfig.FormatBanner(
-			currentLang,
-			msg.Key,
-			if typeof(msg.Args) == "table" then msg.Args else nil
-		)
+	if typeof(msg) == "table" then
+		local msgTbl = msg :: { [string]: unknown }
+		if typeof(msgTbl.Key) == "string" then
+			local msgArgs: { unknown }? = if typeof(msgTbl.Args) == "table" then (msgTbl.Args :: { unknown }) else nil
+			renderedMsg = LocaleConfig.FormatBanner(currentLang, msgTbl.Key, msgArgs)
+		else
+			renderedMsg = tostring(msg or "")
+		end
 	else
 		renderedMsg = tostring(msg or "")
 	end
@@ -653,7 +655,9 @@ local function addShopItem(text: string, bg: Color3, callback: () -> ()): TextBu
 	itemBtn.ZIndex = 11
 	itemBtn.Parent = modalScroll
 	roundCorner(itemBtn, 8)
-	itemBtn.Activated:Connect(callback)
+	itemBtn.Activated:Connect(function()
+		callback()
+	end)
 	return itemBtn
 end
 
@@ -902,11 +906,16 @@ local function clearSummaryRows()
 	end
 end
 
-RemotesInit.GetEvent("ShiftSummaryUpdate").OnClientEvent:Connect(function(payload: any)
+RemotesInit.GetEvent("ShiftSummaryUpdate").OnClientEvent:Connect(function(rawPayload: unknown)
 	summarySeq += 1
 	local curSeq = summarySeq
 
-	if typeof(payload) ~= "table" or payload.Visible ~= true then
+	if typeof(rawPayload) ~= "table" then
+		summaryCard.Visible = false
+		return
+	end
+	local payload = rawPayload :: { [string]: unknown }
+	if payload.Visible ~= true then
 		summaryCard.Visible = false
 		return
 	end
@@ -947,8 +956,9 @@ RemotesInit.GetEvent("ShiftSummaryUpdate").OnClientEvent:Connect(function(payloa
 
 	clearSummaryRows()
 	if typeof(payload.Entries) == "table" then
-		for idx, item in ipairs(payload.Entries) do
-			if typeof(item) == "table" then
+		for idx, rawItem in ipairs(payload.Entries :: { unknown }) do
+			if typeof(rawItem) == "table" then
+				local item = rawItem :: { [string]: unknown }
 				local row = Instance.new("Frame")
 				row.Name = "StaffRow_" .. tostring(idx)
 				row.LayoutOrder = idx
@@ -1595,7 +1605,9 @@ if RunService:IsStudio() and btnStudioQA then
 		b.ZIndex = 11
 		b.Parent = qaModal
 		roundCorner(b, 7)
-		b.Activated:Connect(cb)
+		b.Activated:Connect(function()
+			cb()
+		end)
 	end
 
 	makeQaBtn(0.0, 86, 0.25, "◀ TRƯỚC", Color3.fromRGB(58, 72, 92), function()
@@ -2585,8 +2597,8 @@ local latestDiscoveredCount = 0
 local latestTotalAnoms = #GameConfig.ANOMALIES
 local latestHasPendingDaily = false
 local latestVoteSelected = "Normal"
-local latestProgressionData: { [string]: any }? = nil
-local renderProgressionFn: (({ [string]: any }) -> ())? = nil
+local latestProgressionData: { [string]: unknown }? = nil
+local renderProgressionFn: (({ [string]: unknown }) -> ())? = nil
 local ownedSkinsSet: { [string]: boolean } = { ClassicWarm = true }
 local equippedSkinId = "ClassicWarm"
 local latestCareerStats = {
@@ -2780,13 +2792,13 @@ end)
 applyLanguageUI()
 
 local hasLoadedSavedSettings = false
-RemotesInit.GetEvent("PlayerPerksSync").OnClientEvent:Connect(function(perks: { [string]: any })
+RemotesInit.GetEvent("PlayerPerksSync").OnClientEvent:Connect(function(perks: { [string]: unknown })
 	ownsEMF = perks.HasEMF == true
 	latestSabotageCharges = tonumber(perks.SabotageCharges) or 0
 	btnSabotage.Text = string.format(L("BtnSabotage"), latestSabotageCharges)
 	if not hasLoadedSavedSettings and typeof(perks.Settings) == "table" then
 		hasLoadedSavedSettings = true
-		local s = perks.Settings
+		local s = perks.Settings :: { [string]: unknown }
 		if typeof(s.SfxVolume) == "number" then
 			sfxVolumeVal = math.clamp(s.SfxVolume, 0, 1)
 			localPlayer:SetAttribute("SfxVolumeScale", sfxVolumeVal)
@@ -2806,7 +2818,7 @@ RemotesInit.GetEvent("PlayerPerksSync").OnClientEvent:Connect(function(perks: { 
 	if typeof(perks.OwnedFlashlightSkins) == "table" then
 		table.clear(ownedSkinsSet)
 		ownedSkinsSet["ClassicWarm"] = true
-		for skinId, owned in pairs(perks.OwnedFlashlightSkins) do
+		for skinId, owned in pairs(perks.OwnedFlashlightSkins :: { [unknown]: unknown }) do
 			if typeof(skinId) == "string" and owned == true then
 				ownedSkinsSet[skinId] = true
 			end
@@ -2844,11 +2856,11 @@ RemotesInit.GetEvent("PlayerPerksSync").OnClientEvent:Connect(function(perks: { 
 	refreshShopButtonsLocalization()
 end)
 
-local function renderProgressionData(data: { [string]: any })
+local function renderProgressionData(data: { [string]: unknown })
 	-- 1. Cập nhật Sổ Tay Dị Thường 0/40
 	local discoveredSet: { [string]: boolean } = {}
 	if typeof(data.DiscoveredIds) == "table" then
-		for _, aId in ipairs(data.DiscoveredIds) do
+		for _, aId in ipairs(data.DiscoveredIds :: { unknown }) do
 			if typeof(aId) == "string" then
 				discoveredSet[aId] = true
 			end
@@ -2861,7 +2873,9 @@ local function renderProgressionData(data: { [string]: any })
 	btnIndex.Text = string.format(L("BtnIndexFmt"), foundCount, totalAnoms)
 	indexHeader.Text = string.format(L("IndexHeaderFmt"), foundCount, totalAnoms)
 
-	local mDone = if typeof(data.ClaimedMilestones) == "table" then data.ClaimedMilestones else {}
+	local mDone: { [string]: unknown } = if typeof(data.ClaimedMilestones) == "table"
+		then (data.ClaimedMilestones :: { [string]: unknown })
+		else {}
 	local m10 = if mDone["10"] == true then "✓10" else "10"
 	local m25 = if mDone["25"] == true then "✓25" else "25"
 	local m40 = if mDone["40"] == true then "✓40" else "40"
@@ -2910,34 +2924,37 @@ local function renderProgressionData(data: { [string]: any })
 
 	local hasPendingReward = canClaimLogin
 	if typeof(data.DailyQuests) == "table" then
-		for _, qItem in ipairs(data.DailyQuests) do
-			if typeof(qItem) == "table" and typeof(qItem.Id) == "string" then
-				local rowUI = questRowsUI[qItem.Id]
-				if rowUI then
-					local prog = tonumber(qItem.Progress) or 0
-					local target = math.max(1, tonumber(qItem.Target) or 1)
-					local claimed = qItem.Claimed == true
-					local title = if currentLang == "en"
-						then tostring(qItem.TitleEN or qItem.Title or "")
-						else tostring(qItem.Title or "")
-					local rewText = if currentLang == "en"
-						then tostring(qItem.RewardTextEN or qItem.RewardText or "")
-						else tostring(qItem.RewardText or "")
-					rowUI.InfoLabel.Text = string.format(L("DailyQuestRewardFmt"), title, prog, target, rewText)
+		for _, rawQ in ipairs(data.DailyQuests :: { unknown }) do
+			if typeof(rawQ) == "table" then
+				local qItem = rawQ :: { [string]: unknown }
+				if typeof(qItem.Id) == "string" then
+					local rowUI = questRowsUI[qItem.Id]
+					if rowUI then
+						local prog = tonumber(qItem.Progress) or 0
+						local target = math.max(1, tonumber(qItem.Target) or 1)
+						local claimed = qItem.Claimed == true
+						local title = if currentLang == "en"
+							then tostring(qItem.TitleEN or qItem.Title or "")
+							else tostring(qItem.Title or "")
+						local rewText = if currentLang == "en"
+							then tostring(qItem.RewardTextEN or qItem.RewardText or "")
+							else tostring(qItem.RewardText or "")
+						rowUI.InfoLabel.Text = string.format(L("DailyQuestRewardFmt"), title, prog, target, rewText)
 
-					if claimed then
-						rowUI.ClaimBtn.Text = L("DailyQuestClaimed")
-						rowUI.ClaimBtn.BackgroundColor3 = Color3.fromRGB(46, 68, 58)
-						rowUI.ClaimBtn.TextColor3 = Color3.fromRGB(145, 235, 180)
-					elseif prog >= target then
-						hasPendingReward = true
-						rowUI.ClaimBtn.Text = L("DailyQuestClaimNow")
-						rowUI.ClaimBtn.BackgroundColor3 = Color3.fromRGB(42, 165, 95)
-						rowUI.ClaimBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-					else
-						rowUI.ClaimBtn.Text = string.format("%d / %d", prog, target)
-						rowUI.ClaimBtn.BackgroundColor3 = Color3.fromRGB(56, 64, 78)
-						rowUI.ClaimBtn.TextColor3 = Color3.fromRGB(210, 220, 235)
+						if claimed then
+							rowUI.ClaimBtn.Text = L("DailyQuestClaimed")
+							rowUI.ClaimBtn.BackgroundColor3 = Color3.fromRGB(46, 68, 58)
+							rowUI.ClaimBtn.TextColor3 = Color3.fromRGB(145, 235, 180)
+						elseif prog >= target then
+							hasPendingReward = true
+							rowUI.ClaimBtn.Text = L("DailyQuestClaimNow")
+							rowUI.ClaimBtn.BackgroundColor3 = Color3.fromRGB(42, 165, 95)
+							rowUI.ClaimBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+						else
+							rowUI.ClaimBtn.Text = string.format("%d / %d", prog, target)
+							rowUI.ClaimBtn.BackgroundColor3 = Color3.fromRGB(56, 64, 78)
+							rowUI.ClaimBtn.TextColor3 = Color3.fromRGB(210, 220, 235)
+						end
 					end
 				end
 			end
@@ -2955,24 +2972,26 @@ local function renderProgressionData(data: { [string]: any })
 
 	-- 2b. Cập nhật Hồ Sơ Kỷ Lục Cá Nhân (Win Streak, MVP, Cứu đội, Tổng KPI)
 	if typeof(data.Stats) == "table" then
-		latestCareerStats.ShiftsSurvived = tonumber(data.Stats.ShiftsSurvived) or 0
-		latestCareerStats.FlawlessShifts = tonumber(data.Stats.FlawlessShifts) or 0
-		latestCareerStats.CurrentStreak = tonumber(data.Stats.CurrentStreak) or 0
-		latestCareerStats.BestStreak = tonumber(data.Stats.BestStreak) or 0
-		latestCareerStats.AnomaliesCleared = tonumber(data.Stats.AnomaliesCleared) or 0
-		latestCareerStats.TasksCompleted = tonumber(data.Stats.TasksCompleted) or 0
-		latestCareerStats.TeammatesRevived = tonumber(data.Stats.TeammatesRevived) or 0
-		latestCareerStats.MvpCount = tonumber(data.Stats.MvpCount) or 0
+		local statsTbl = data.Stats :: { [string]: unknown }
+		latestCareerStats.ShiftsSurvived = tonumber(statsTbl.ShiftsSurvived) or 0
+		latestCareerStats.FlawlessShifts = tonumber(statsTbl.FlawlessShifts) or 0
+		latestCareerStats.CurrentStreak = tonumber(statsTbl.CurrentStreak) or 0
+		latestCareerStats.BestStreak = tonumber(statsTbl.BestStreak) or 0
+		latestCareerStats.AnomaliesCleared = tonumber(statsTbl.AnomaliesCleared) or 0
+		latestCareerStats.TasksCompleted = tonumber(statsTbl.TasksCompleted) or 0
+		latestCareerStats.TeammatesRevived = tonumber(statsTbl.TeammatesRevived) or 0
+		latestCareerStats.MvpCount = tonumber(statsTbl.MvpCount) or 0
 		refreshCareerStatsBar()
 	end
 
 	-- 3. Cập nhật Bỏ Phiếu Độ Khó (Ca Thường / Ca Tăng Ca Nightmare)
 	if typeof(data.DifficultyVotes) == "table" then
-		local vNorm = tonumber(data.DifficultyVotes.Normal) or 0
-		local vNight = tonumber(data.DifficultyVotes.Nightmare) or 0
-		local selected = tostring(data.DifficultyVotes.SelectedMode or "Normal")
+		local votesTbl = data.DifficultyVotes :: { [string]: unknown }
+		local vNorm = tonumber(votesTbl.Normal) or 0
+		local vNight = tonumber(votesTbl.Nightmare) or 0
+		local selected = tostring(votesTbl.SelectedMode or "Normal")
 		latestVoteSelected = selected
-		local myVote = data.DifficultyVotes.MyVote
+		local myVote = votesTbl.MyVote
 		voteStatusLabel.Text = string.format(
 			L("VoteStatusFmt"),
 			vNorm,
@@ -2995,15 +3014,16 @@ end
 
 renderProgressionFn = renderProgressionData
 
-RemotesInit.GetEvent("ProgressionSync").OnClientEvent:Connect(function(data: any)
-	if typeof(data) ~= "table" then
+RemotesInit.GetEvent("ProgressionSync").OnClientEvent:Connect(function(rawData: unknown)
+	if typeof(rawData) ~= "table" then
 		return
 	end
+	local data = rawData :: { [string]: unknown }
 	latestProgressionData = data
 	renderProgressionData(data)
 end)
 
-RemotesInit.GetEvent("ShiftStateUpdate").OnClientEvent:Connect(function(snap: { [string]: any })
+RemotesInit.GetEvent("ShiftStateUpdate").OnClientEvent:Connect(function(snap: { [string]: unknown })
 	local rawClockText = tostring(snap.ClockText or "00:00 AM")
 	local clockText = rawClockText
 	if rawClockText == "NGHỈ GIỮA CA" then
@@ -3143,32 +3163,38 @@ RemotesInit.GetEvent("ShiftStateUpdate").OnClientEvent:Connect(function(snap: { 
 	end
 end)
 
-RemotesInit.GetEvent("ShiftAlertBanner").OnClientEvent:Connect(function(msg: any, color: Color3?)
+RemotesInit.GetEvent("ShiftAlertBanner").OnClientEvent:Connect(function(msg: unknown, color: Color3?)
 	alertSeq += 1
 	local cur = alertSeq
 	local renderedText = ""
-	if typeof(msg) == "table" and typeof(msg.Key) == "string" then
-		renderedText = LocaleConfig.FormatBanner(currentLang, msg.Key, if typeof(msg.Args) == "table" then msg.Args else nil)
-		if msg.Key == "AnomalyCleared" or msg.Key == "AnomalyMilestone" then
-			hudFlashColor = Color3.fromRGB(95, 248, 165)
-			hudFlashEndClock = os.clock() + 0.55
-		elseif msg.Key == "FalseReportWarn" or msg.Key == "FalseReportPenalty" then
-			hudFlashColor = Color3.fromRGB(255, 95, 75)
-			hudFlashEndClock = os.clock() + 0.55
-		elseif msg.Key == "TeamPing" and typeof(msg.Args) == "table" then
-			local zoneArg = tostring(msg.Args[3] or "")
-			if string.sub(zoneArg, 1, 6) == "@zone:" then
-				local zId = string.sub(zoneArg, 7)
-				local zSpec = GameConfig.ZONES[zId]
-				if zSpec then
-					local pu = math.clamp((zSpec.Center.X + 30) / 60, 0.08, 0.92)
-					local pv = math.clamp((zSpec.Center.Z + 32) / 60, 0.08, 0.92)
-					minimapPingPulse.Position = UDim2.fromScale(pu, pv)
-					minimapPingPulse.BackgroundColor3 = color or Color3.fromRGB(255, 195, 70)
-					minimapPingStroke.Color = color or Color3.fromRGB(255, 225, 105)
-					minimapPingEndClock = os.clock() + 4.5
+	if typeof(msg) == "table" then
+		local msgTbl = msg :: { [string]: unknown }
+		if typeof(msgTbl.Key) == "string" then
+			local msgArgs: { unknown }? = if typeof(msgTbl.Args) == "table" then (msgTbl.Args :: { unknown }) else nil
+			renderedText = LocaleConfig.FormatBanner(currentLang, msgTbl.Key, msgArgs)
+			if msgTbl.Key == "AnomalyCleared" or msgTbl.Key == "AnomalyMilestone" then
+				hudFlashColor = Color3.fromRGB(95, 248, 165)
+				hudFlashEndClock = os.clock() + 0.55
+			elseif msgTbl.Key == "FalseReportWarn" or msgTbl.Key == "FalseReportPenalty" then
+				hudFlashColor = Color3.fromRGB(255, 95, 75)
+				hudFlashEndClock = os.clock() + 0.55
+			elseif msgTbl.Key == "TeamPing" and msgArgs then
+				local zoneArg = tostring(msgArgs[3] or "")
+				if string.sub(zoneArg, 1, 6) == "@zone:" then
+					local zId = string.sub(zoneArg, 7)
+					local zSpec = GameConfig.ZONES[zId]
+					if zSpec then
+						local pu = math.clamp((zSpec.Center.X + 30) / 60, 0.08, 0.92)
+						local pv = math.clamp((zSpec.Center.Z + 32) / 60, 0.08, 0.92)
+						minimapPingPulse.Position = UDim2.fromScale(pu, pv)
+						minimapPingPulse.BackgroundColor3 = color or Color3.fromRGB(255, 195, 70)
+						minimapPingStroke.Color = color or Color3.fromRGB(255, 225, 105)
+						minimapPingEndClock = os.clock() + 4.5
+					end
 				end
 			end
+		else
+			renderedText = tostring(msg or "")
 		end
 	else
 		renderedText = tostring(msg or "")

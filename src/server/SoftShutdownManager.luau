@@ -44,9 +44,12 @@ local function inspectHoldingArrival(player: Player)
 		return
 	end
 	local td = joinData.TeleportData
-	if type(td) == "table" and td.IsSoftShutdownHolding == true then
-		isHoldingServer = true
-		task.spawn(returnPlayerToFreshServer, player)
+	if type(td) == "table" then
+		local tdMap = (td :: unknown) :: { [string]: unknown }
+		if tdMap.IsSoftShutdownHolding == true then
+			isHoldingServer = true
+			task.spawn(returnPlayerToFreshServer, player)
+		end
 	end
 end
 
@@ -79,7 +82,8 @@ function SoftShutdownManager.Init()
 		local ok, err = pcall(function()
 			local accessCode = TeleportService:ReserveServer(game.PlaceId)
 			local options = Instance.new("TeleportOptions")
-			options.ReservedServerAccessCode = accessCode
+			local mutableOptions = (options :: unknown) :: { ReservedServerAccessCode: string }
+			mutableOptions.ReservedServerAccessCode = accessCode
 			options:SetTeleportData({ IsSoftShutdownHolding = true })
 			TeleportService:TeleportAsync(game.PlaceId, list, options)
 		end)

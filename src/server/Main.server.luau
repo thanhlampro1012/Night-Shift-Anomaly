@@ -66,7 +66,7 @@ local function arePlayersFriends(plrA: Player, plrB: Player): boolean
 		return cached
 	end
 	local ok, isFr = pcall(function()
-		return plrA:IsFriendsWith(plrB.UserId)
+		return plrA:IsFriendsWithAsync(plrB.UserId)
 	end)
 	local result = ok and isFr == true
 	friendPairCache[key] = result
@@ -89,7 +89,7 @@ local function recomputeFriendBonuses()
 end
 
 -- Quick-Ping Đồng Đội 1 chạm (Co-op Mobile-First, cooldown 3s, hiện Billboard 3D 4.5s)
-RemotesInit.GetEvent("TeamPingRequest").OnServerEvent:Connect(function(player: Player, rawPingId: any)
+RemotesInit.GetEvent("TeamPingRequest").OnServerEvent:Connect(function(player: Player, rawPingId: unknown)
 	local now = os.clock()
 	if lastPingClock[player] and (now - lastPingClock[player]) < 3.0 then
 		return
@@ -177,7 +177,7 @@ local function broadcastDifficultyVotes()
 	end
 end
 
-RemotesInit.GetEvent("VoteDifficultyRequest").OnServerEvent:Connect(function(player: Player, rawMode: any)
+RemotesInit.GetEvent("VoteDifficultyRequest").OnServerEvent:Connect(function(player: Player, rawMode: unknown)
 	local now = os.clock()
 	if lastVoteClock[player] and (now - lastVoteClock[player]) < 0.8 then
 		return

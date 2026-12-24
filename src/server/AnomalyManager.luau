@@ -11,13 +11,12 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local RemotesInit = require(Shared:WaitForChild("RemotesInit"))
 
-local ServerFolder = script.Parent :: Instance
-local AnalyticsTracker = require(ServerFolder:WaitForChild("AnalyticsTracker"))
-local BadgeManager = require(ServerFolder:WaitForChild("BadgeManager"))
-local DailyRetentionManager = require(ServerFolder:WaitForChild("DailyRetentionManager"))
-local DataManager = require(ServerFolder:WaitForChild("DataManager"))
-local MonetizationService = require(ServerFolder:WaitForChild("MonetizationService"))
-local StaffHealthManager = require(ServerFolder:WaitForChild("StaffHealthManager"))
+local AnalyticsTracker = require(script.Parent:WaitForChild("AnalyticsTracker"))
+local BadgeManager = require(script.Parent:WaitForChild("BadgeManager"))
+local DailyRetentionManager = require(script.Parent:WaitForChild("DailyRetentionManager"))
+local DataManager = require(script.Parent:WaitForChild("DataManager"))
+local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
+local StaffHealthManager = require(script.Parent:WaitForChild("StaffHealthManager"))
 
 local AnomalyManager = {}
 
@@ -29,7 +28,7 @@ type PropSnapshot = {
 	Transparency: number,
 }
 
-local storeRef: Model = nil :: any
+local storeRef: Model? = nil
 local baseline: { [BasePart]: PropSnapshot } = {}
 local activeByZone: { [string]: GameConfig.AnomalySpec } = {}
 local falseReportsByPlayer: { [Player]: number } = {}
@@ -40,7 +39,7 @@ local dynamicAnimAcc = 0
 local DYNAMIC_ANIM_STEP_INTERVAL = 0.08 -- ~12.5 Hz giúp giảm ~80% băng thông đồng bộ mạng cho Mobile yếu
 
 local function playStoreSound(soundName: string)
-	local floor = storeRef and storeRef.PrimaryPart
+	local floor = if storeRef then storeRef.PrimaryPart else nil
 	local snd = if floor then floor:FindFirstChild(soundName) :: Sound? else nil
 	if snd then
 		snd:Play()
@@ -131,6 +130,9 @@ local function setSurfaceLabel(
 end
 
 local function applyAnomalyVisual(anomalyId: string, enable: boolean)
+	if not storeRef then
+		return
+	end
 	local props = storeRef:FindFirstChild("AnomalyProps")
 	local lights = storeRef:FindFirstChild("CeilingLights")
 	if not props or not lights then
@@ -1078,7 +1080,7 @@ function AnomalyManager.Init(storeModel: Model)
 					BadgeManager.Award(player, "AnomalyLegend40")
 				end
 				StaffHealthManager.RefreshNameBadge(player)
-				task.spawn(DataManager.SavePlayer, player)
+				task.spawn(DataManager.SavePlayer, player, false)
 				RemotesInit.GetEvent("ShiftAlertBanner"):FireAllClients(
 					{
 						Key = "AnomalyMilestone",
@@ -1194,7 +1196,7 @@ function AnomalyManager.Init(storeModel: Model)
 			lastSabotageClock[player] = now
 			prof.MonsterSabotageCharges -= 1
 			MonetizationService.SyncPerksToClient(player)
-			task.spawn(DataManager.SavePlayer, player)
+			task.spawn(DataManager.SavePlayer, player, false)
 			RemotesInit.GetEvent("ShiftAlertBanner"):FireAllClients(
 				{ Key = "SabotageUsed", Args = {} },
 				Color3.fromRGB(205, 90, 255)

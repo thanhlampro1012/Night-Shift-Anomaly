@@ -5,6 +5,7 @@
 -- 3. Lưu song song (Parallel BindToClose) an toàn trước khi đóng phòng.
 
 local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -13,20 +14,29 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 
-local ServerFolder = script.Parent :: Instance
-local AnalyticsTracker = require(ServerFolder:WaitForChild("AnalyticsTracker"))
+local AnalyticsTracker = require(script.Parent:WaitForChild("AnalyticsTracker"))
 
 local DataManager = {}
 
+local IS_STUDIO = RunService:IsStudio()
 local DATASTORE_NAME = "NightShiftAnomaly_Data_v2"
+local DATA_SCHEMA_VERSION = 2
+local SESSION_LOCK_TTL_SEC = 300
 local MAX_SAVED_RECEIPTS = 50
+local CURRENT_JOB_ID = if #game.JobId > 0 then game.JobId else HttpService:GenerateGUID(false)
 
 local store: GlobalDataStore? = nil
 pcall(function()
 	store = DataStoreService:GetDataStore(DATASTORE_NAME)
 end)
 
+export type SessionLock = {
+	jobId: string,
+	lockedAt: number,
+}
+
 export type StaffProfile = {
+	SessionLock: SessionLock?,
 	NightPay: number,
 	ShiftsSurvived: number,
 	AnomaliesCleared: number,
@@ -75,10 +85,14 @@ local profiles: { [Player]: StaffProfile } = {}
 local shiftContributions: { [number]: ShiftContributionEntry } = {}
 local savingLocks: { [Player]: boolean } = {}
 local pendingSaveFlags: { [Player]: boolean } = {}
+local pendingReleaseFlags: { [Player]: boolean } = {}
 local lastSaveSuccess: { [Player]: boolean } = {}
+local loadingPlayers: { [Player]: boolean } = {}
+local lockOwned: { [Player]: boolean } = {}
 
 local function defaultProfile(loadedOk: boolean): StaffProfile
 	return {
+		SessionLock = nil,
 		NightPay = 40,
 		ShiftsSurvived = 0,
 		AnomaliesCleared = 0,
@@ -151,16 +165,48 @@ end
 function DataManager.LoadPlayer(player: Player): StaffProfile?
 	local prof = defaultProfile(store == nil)
 	local key = "Staff_" .. tostring(player.UserId)
+	loadingPlayers[player] = true
+	lockOwned[player] = false
 
 	if store then
-		local storeRef = store
+		local storeRef: GlobalDataStore = store
 		for _ = 1, 3 do
-			local ok, saved = pcall(function()
-				return storeRef:GetAsync(key)
+			local rawLoaded: unknown = nil
+			local lockBusy = false
+			local ok = pcall(function()
+				storeRef:UpdateAsync(key, function(oldRaw: unknown): unknown
+					rawLoaded = nil
+					lockBusy = false
+					local nowSec = os.time()
+					local nextData: { [string]: unknown } = {}
+					if type(oldRaw) == "table" then
+						local oldTbl = oldRaw :: { [string]: unknown }
+						local oldLock = oldTbl.SessionLock
+						if type(oldLock) == "table" then
+							local lockTbl = oldLock :: { jobId: unknown, lockedAt: unknown }
+							local lockJob = if type(lockTbl.jobId) == "string" then lockTbl.jobId else ""
+							local lockedAt = if type(lockTbl.lockedAt) == "number" then lockTbl.lockedAt else 0
+							if lockJob ~= "" and lockJob ~= CURRENT_JOB_ID and (nowSec - lockedAt) < SESSION_LOCK_TTL_SEC then
+								lockBusy = true
+								return nil
+							end
+						end
+						for k, v in pairs(oldTbl) do
+							nextData[k] = v
+						end
+						rawLoaded = oldRaw
+					end
+					nextData.SchemaVersion = DATA_SCHEMA_VERSION
+					nextData.SessionLock = { jobId = CURRENT_JOB_ID, lockedAt = nowSec }
+					return nextData
+				end)
 			end)
-			if ok then
+			if ok and not lockBusy then
 				prof.LoadedFromStore = true
-				if type(saved) == "table" then
+				lockOwned[player] = true
+				prof.SessionLock = { jobId = CURRENT_JOB_ID, lockedAt = os.time() }
+				if type(rawLoaded) == "table" then
+					local saved = rawLoaded :: { [string]: unknown }
 					prof.NightPay = tonumber(saved.NightPay) or prof.NightPay
 					prof.ShiftsSurvived = tonumber(saved.ShiftsSurvived) or 0
 					prof.AnomaliesCleared = tonumber(saved.AnomaliesCleared) or 0
@@ -184,28 +230,28 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 						prof.HasInventoryChiefBadge = true
 					end
 					if type(saved.ProcessedReceipts) == "table" then
-						for _, rId in ipairs(saved.ProcessedReceipts) do
+						for _, rId in ipairs(saved.ProcessedReceipts :: { unknown }) do
 							if type(rId) == "string" then
 								table.insert(prof.ProcessedReceipts, rId)
 							end
 						end
 					end
 					if type(saved.RedeemedCodes) == "table" then
-						for codeKey, isRedeemed in pairs(saved.RedeemedCodes) do
+						for codeKey, isRedeemed in pairs(saved.RedeemedCodes :: { [unknown]: unknown }) do
 							if type(codeKey) == "string" and isRedeemed == true then
 								prof.RedeemedCodes[codeKey] = true
 							end
 						end
 					end
 					if type(saved.DiscoveredAnomalies) == "table" then
-						for aId, found in pairs(saved.DiscoveredAnomalies) do
+						for aId, found in pairs(saved.DiscoveredAnomalies :: { [unknown]: unknown }) do
 							if type(aId) == "string" and found == true then
 								prof.DiscoveredAnomalies[aId] = true
 							end
 						end
 					end
 					if type(saved.ClaimedIndexMilestones) == "table" then
-						for mId, claimed in pairs(saved.ClaimedIndexMilestones) do
+						for mId, claimed in pairs(saved.ClaimedIndexMilestones :: { [unknown]: unknown }) do
 							if type(mId) == "string" and claimed == true then
 								prof.ClaimedIndexMilestones[mId] = true
 							end
@@ -215,14 +261,14 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 					prof.LastLoginClaimDay = tonumber(saved.LastLoginClaimDay) or 0
 					prof.DailyQuestDay = tonumber(saved.DailyQuestDay) or 0
 					if type(saved.DailyQuestProgress) == "table" then
-						for qId, val in pairs(saved.DailyQuestProgress) do
+						for qId, val in pairs(saved.DailyQuestProgress :: { [unknown]: unknown }) do
 							if type(qId) == "string" and type(val) == "number" then
 								prof.DailyQuestProgress[qId] = math.max(0, math.floor(val))
 							end
 						end
 					end
 					if type(saved.DailyQuestClaimed) == "table" then
-						for qId, claimed in pairs(saved.DailyQuestClaimed) do
+						for qId, claimed in pairs(saved.DailyQuestClaimed :: { [unknown]: unknown }) do
 							if type(qId) == "string" and claimed == true then
 								prof.DailyQuestClaimed[qId] = true
 							end
@@ -243,7 +289,7 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 						end
 					end
 					if type(saved.OwnedFlashlightSkins) == "table" then
-						for skinId, owned in pairs(saved.OwnedFlashlightSkins) do
+						for skinId, owned in pairs(saved.OwnedFlashlightSkins :: { [unknown]: unknown }) do
 							if type(skinId) == "string" and owned == true and GameConfig.FLASHLIGHT_SKINS[skinId] then
 								prof.OwnedFlashlightSkins[skinId] = true
 							end
@@ -266,7 +312,33 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 		end
 	end
 
+	loadingPlayers[player] = nil
+
 	if player.Parent ~= Players then
+		if lockOwned[player] and store then
+			local storeRef: GlobalDataStore = store
+			task.spawn(function()
+				pcall(function()
+					storeRef:UpdateAsync(key, function(oldRaw: unknown): unknown
+						if type(oldRaw) ~= "table" then
+							return nil
+						end
+						local oldTbl = oldRaw :: { [string]: unknown }
+						local oldLock = oldTbl.SessionLock
+						if type(oldLock) == "table" then
+							local lockTbl = oldLock :: { jobId: unknown, lockedAt: unknown }
+							if lockTbl.jobId == CURRENT_JOB_ID then
+								local nextTbl = table.clone(oldTbl)
+								nextTbl.SessionLock = nil
+								return nextTbl
+							end
+						end
+						return nil
+					end)
+				end)
+			end)
+		end
+		lockOwned[player] = nil
 		return nil
 	end
 
@@ -275,19 +347,30 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 	return prof
 end
 
-function DataManager.SavePlayer(player: Player): boolean
+function DataManager.IsLoading(player: Player): boolean
+	return loadingPlayers[player] == true
+end
+
+function DataManager.IsReady(player: Player): boolean
+	return profiles[player] ~= nil and (lockOwned[player] == true or IS_STUDIO)
+end
+
+function DataManager.SavePlayer(player: Player, releaseLock: boolean?): boolean
 	local prof = profiles[player]
 	if not prof or not store then
 		return true
 	end
-	if not prof.LoadedFromStore then
-		warn("[DataManager] Bo qua SetAsync cho " .. player.Name .. " vi GetAsync ban dau chua thanh cong.")
+	if not prof.LoadedFromStore or not lockOwned[player] then
+		warn("[DataManager] Bo qua SavePlayer cho " .. player.Name .. " vi chua giu SessionLock (bao ve du lieu cu).")
 		return false
 	end
 
 	-- Tuần tự hóa lệnh ghi DataStore theo từng người chơi: luồng sau chỉ chờ flush mới nhất (không ghi đúp 3 lần!)
 	if savingLocks[player] then
 		pendingSaveFlags[player] = true
+		if releaseLock == true then
+			pendingReleaseFlags[player] = true
+		end
 		local waitUntil = os.clock() + 5.0
 		while savingLocks[player] and os.clock() < waitUntil do
 			task.wait(0.05)
@@ -297,19 +380,24 @@ function DataManager.SavePlayer(player: Player): boolean
 
 	savingLocks[player] = true
 	pendingSaveFlags[player] = nil
+	pendingReleaseFlags[player] = nil
 	lastSaveSuccess[player] = false
 
-	local storeRef = store
+	local storeRef = store :: GlobalDataStore
 	local key = "Staff_" .. tostring(player.UserId)
 	local finalOk = false
 
 	repeat
+		local shouldRelease = (releaseLock == true) or (pendingReleaseFlags[player] == true)
 		pendingSaveFlags[player] = nil
+		pendingReleaseFlags[player] = nil
 		local curProf = profiles[player]
 		if not curProf then
 			break
 		end
-		local data = {
+		local data: { [string]: unknown } = {
+			SchemaVersion = DATA_SCHEMA_VERSION,
+			SessionLock = if shouldRelease then nil else { jobId = CURRENT_JOB_ID, lockedAt = os.time() },
 			NightPay = curProf.NightPay,
 			ShiftsSurvived = curProf.ShiftsSurvived,
 			AnomaliesCleared = curProf.AnomaliesCleared,
@@ -343,21 +431,142 @@ function DataManager.SavePlayer(player: Player): boolean
 			FlawlessShifts = curProf.FlawlessShifts,
 		}
 		finalOk = false
+		local lockStolen = false
 		for _ = 1, 3 do
 			local ok = pcall(function()
-				storeRef:SetAsync(key, data)
+				storeRef:UpdateAsync(key, function(oldRaw: unknown): unknown
+					lockStolen = false
+					local nowSec = os.time()
+					if type(oldRaw) == "table" then
+						local oldData = oldRaw :: { [string]: unknown }
+						local oldLock = oldData.SessionLock
+						if type(oldLock) == "table" then
+							local lockTbl = oldLock :: { jobId: unknown, lockedAt: unknown }
+							local lockJob = if type(lockTbl.jobId) == "string" then lockTbl.jobId else ""
+							local lockedAt = if type(lockTbl.lockedAt) == "number" then lockTbl.lockedAt else 0
+							if lockJob ~= "" and lockJob ~= CURRENT_JOB_ID and (nowSec - lockedAt) < SESSION_LOCK_TTL_SEC then
+								lockStolen = true
+								return nil
+							end
+						end
+
+						data.HasEMFDetector = (curProf.HasEMFDetector == true) or (oldData.HasEMFDetector == true)
+						data.HasSeniorVIP = (curProf.HasSeniorVIP == true) or (oldData.HasSeniorVIP == true)
+						data.HasSprintShoes = (curProf.HasSprintShoes == true) or (oldData.HasSprintShoes == true)
+						data.HasHighBeam = (curProf.HasHighBeam == true) or (oldData.HasHighBeam == true)
+						data.HasCoffeeBoost = (curProf.HasCoffeeBoost == true) or (oldData.HasCoffeeBoost == true)
+						data.HasInventoryChiefBadge = (curProf.HasInventoryChiefBadge == true) or (oldData.HasInventoryChiefBadge == true)
+
+						local mergedReceipts: { string } = {}
+						local seenReceipts: { [string]: boolean } = {}
+						if type(oldData.ProcessedReceipts) == "table" then
+							for _, rId in ipairs(oldData.ProcessedReceipts :: { unknown }) do
+								if type(rId) == "string" and not seenReceipts[rId] then
+									seenReceipts[rId] = true
+									table.insert(mergedReceipts, rId)
+								end
+							end
+						end
+						for _, rId in ipairs(curProf.ProcessedReceipts) do
+							if not seenReceipts[rId] then
+								seenReceipts[rId] = true
+								table.insert(mergedReceipts, rId)
+							end
+						end
+						while #mergedReceipts > MAX_SAVED_RECEIPTS do
+							table.remove(mergedReceipts, 1)
+						end
+						data.ProcessedReceipts = mergedReceipts
+
+						local mergedCodes: { [string]: boolean } = {}
+						if type(oldData.RedeemedCodes) == "table" then
+							for k, v in pairs(oldData.RedeemedCodes :: { [unknown]: unknown }) do
+								if type(k) == "string" and v == true then
+									mergedCodes[k] = true
+								end
+							end
+						end
+						for k, v in pairs(curProf.RedeemedCodes) do
+							if v == true then
+								mergedCodes[k] = true
+							end
+						end
+						data.RedeemedCodes = mergedCodes
+
+						local mergedAnoms: { [string]: boolean } = {}
+						if type(oldData.DiscoveredAnomalies) == "table" then
+							for k, v in pairs(oldData.DiscoveredAnomalies :: { [unknown]: unknown }) do
+								if type(k) == "string" and v == true then
+									mergedAnoms[k] = true
+								end
+							end
+						end
+						for k, v in pairs(curProf.DiscoveredAnomalies) do
+							if v == true then
+								mergedAnoms[k] = true
+							end
+						end
+						data.DiscoveredAnomalies = mergedAnoms
+
+						local mergedMilestones: { [string]: boolean } = {}
+						if type(oldData.ClaimedIndexMilestones) == "table" then
+							for k, v in pairs(oldData.ClaimedIndexMilestones :: { [unknown]: unknown }) do
+								if type(k) == "string" and v == true then
+									mergedMilestones[k] = true
+								end
+							end
+						end
+						for k, v in pairs(curProf.ClaimedIndexMilestones) do
+							if v == true then
+								mergedMilestones[k] = true
+							end
+						end
+						data.ClaimedIndexMilestones = mergedMilestones
+
+						local mergedSkins: { [string]: boolean } = { ClassicWarm = true }
+						if type(oldData.OwnedFlashlightSkins) == "table" then
+							for k, v in pairs(oldData.OwnedFlashlightSkins :: { [unknown]: unknown }) do
+								if type(k) == "string" and v == true and GameConfig.FLASHLIGHT_SKINS[k] then
+									mergedSkins[k] = true
+								end
+							end
+						end
+						for k, v in pairs(curProf.OwnedFlashlightSkins) do
+							if v == true then
+								mergedSkins[k] = true
+							end
+						end
+						data.OwnedFlashlightSkins = mergedSkins
+					end
+					data.SchemaVersion = DATA_SCHEMA_VERSION
+					data.SessionLock = if shouldRelease then nil else { jobId = CURRENT_JOB_ID, lockedAt = nowSec }
+					return data
+				end)
 			end)
+			if lockStolen then
+				lockOwned[player] = false
+				finalOk = false
+				break
+			end
 			if ok then
 				finalOk = true
+				if shouldRelease then
+					lockOwned[player] = false
+					curProf.SessionLock = nil
+				end
 				break
 			end
 			task.wait(0.4)
+		end
+		if lockStolen then
+			break
 		end
 	until not pendingSaveFlags[player]
 
 	lastSaveSuccess[player] = finalOk
 	savingLocks[player] = nil
 	pendingSaveFlags[player] = nil
+	pendingReleaseFlags[player] = nil
 	return finalOk
 end
 
@@ -696,11 +905,14 @@ function DataManager.RecordFlawlessShift(player: Player)
 end
 
 function DataManager.CleanupPlayer(player: Player)
-	DataManager.SavePlayer(player)
+	DataManager.SavePlayer(player, true)
 	profiles[player] = nil
 	savingLocks[player] = nil
 	pendingSaveFlags[player] = nil
+	pendingReleaseFlags[player] = nil
 	lastSaveSuccess[player] = nil
+	loadingPlayers[player] = nil
+	lockOwned[player] = nil
 end
 
 function DataManager.Init()
@@ -708,7 +920,7 @@ function DataManager.Init()
 		while true do
 			task.wait(120)
 			for _, plr in ipairs(Players:GetPlayers()) do
-				task.spawn(DataManager.SavePlayer, plr)
+				task.spawn(DataManager.SavePlayer, plr, false)
 			end
 		end
 	end)
@@ -718,7 +930,7 @@ function DataManager.Init()
 		local remaining = #list
 		for _, plr in ipairs(list) do
 			task.spawn(function()
-				DataManager.SavePlayer(plr)
+				DataManager.SavePlayer(plr, true)
 				remaining -= 1
 			end)
 		end

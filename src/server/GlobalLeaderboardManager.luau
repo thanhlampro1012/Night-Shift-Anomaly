@@ -6,8 +6,7 @@ local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
-local ServerFolder = script.Parent :: Instance
-local DataManager = require(ServerFolder:WaitForChild("DataManager"))
+local DataManager = require(script.Parent:WaitForChild("DataManager"))
 
 local GlobalLeaderboardManager = {}
 
@@ -235,7 +234,7 @@ end
 
 function GlobalLeaderboardManager.RecordPlayerStats(player: Player)
 	local prof = DataManager.GetProfile(player)
-	if not prof or not prof.LoadedFromStore then
+	if not prof or not prof.LoadedFromStore or not DataManager.IsReady(player) then
 		return
 	end
 	if RunService:IsStudio() then
@@ -254,20 +253,26 @@ function GlobalLeaderboardManager.RecordPlayerStats(player: Player)
 
 	local key = tostring(uid)
 	if shiftsOrderedStore and prof.ShiftsSurvived > 0 then
-		local storeRef = shiftsOrderedStore
+		local storeRef: OrderedDataStore = shiftsOrderedStore
 		local val = math.floor(prof.ShiftsSurvived)
 		task.spawn(function()
 			pcall(function()
-				storeRef:SetAsync(key, val)
+				storeRef:UpdateAsync(key, function(oldVal: number?): (number, { number }?, {}?)
+					local prevNum = if type(oldVal) == "number" then oldVal else 0
+					return math.max(prevNum, val), nil, nil
+				end)
 			end)
 		end)
 	end
 	if anomsOrderedStore and prof.AnomaliesCleared > 0 then
-		local storeRef = anomsOrderedStore
+		local storeRef: OrderedDataStore = anomsOrderedStore
 		local val = math.floor(prof.AnomaliesCleared)
 		task.spawn(function()
 			pcall(function()
-				storeRef:SetAsync(key, val)
+				storeRef:UpdateAsync(key, function(oldVal: number?): (number, { number }?, {}?)
+					local prevNum = if type(oldVal) == "number" then oldVal else 0
+					return math.max(prevNum, val), nil, nil
+				end)
 			end)
 		end)
 	end

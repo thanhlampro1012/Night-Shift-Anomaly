@@ -135,7 +135,7 @@ def main() -> int:
     sync_rbxmx()
     if run_step(["selene", "src/"], env) != 0:
         return 1
-    if run_step([sys.executable, os.path.join("tools", "verify_project.py")], env) != 0:
+    if run_step([sys.executable, "-X", "utf8", os.path.join("tools", "verify_project.py")], env) != 0:
         return 1
     print_live_readiness()
     return 0

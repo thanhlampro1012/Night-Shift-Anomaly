@@ -5,10 +5,15 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
-local analyticsService: any = nil
-pcall(function()
-	analyticsService = game:GetService("AnalyticsService")
-end)
+local analyticsService: AnalyticsService? = nil
+do
+	local ok, svc = pcall(function()
+		return game:GetService("AnalyticsService")
+	end)
+	if ok and svc then
+		analyticsService = svc :: AnalyticsService
+	end
+end
 
 local AnalyticsTracker = {}
 
@@ -47,7 +52,7 @@ local function logOnboardingStep(player: Player, step: number, stepName: string)
 		return
 	end
 
-	local svc = analyticsService
+	local svc = analyticsService :: AnalyticsService
 	pcall(function()
 		svc:LogOnboardingFunnelStepEvent(player, step, stepName)
 	end)
@@ -87,21 +92,17 @@ function AnalyticsTracker.LogNightPaySource(
 	end
 	local safeEnding = math.max(0, math.floor(endingBalance))
 	local txType = transactionType or "Gameplay"
-	local svc = analyticsService
-
+	local svc = analyticsService :: AnalyticsService
 	pcall(function()
-		local flowEnum = (Enum :: any).AnalyticsEconomyFlowType
-		if flowEnum and flowEnum.Source then
-			svc:LogEconomyEvent(
-				player,
-				flowEnum.Source,
-				CURRENCY_NIGHT_PAY,
-				safeAmount,
-				safeEnding,
-				txType,
-				itemSku
-			)
-		end
+		svc:LogEconomyEvent(
+			player,
+			Enum.AnalyticsEconomyFlowType.Source,
+			CURRENCY_NIGHT_PAY,
+			safeAmount,
+			safeEnding,
+			txType,
+			itemSku
+		)
 	end)
 end
 
@@ -119,21 +120,18 @@ function AnalyticsTracker.LogNightPaySink(
 		return
 	end
 	local safeEnding = math.max(0, math.floor(endingBalance))
-	local svc = analyticsService
+	local svc = analyticsService :: AnalyticsService
 
 	pcall(function()
-		local flowEnum = (Enum :: any).AnalyticsEconomyFlowType
-		if flowEnum and flowEnum.Sink then
-			svc:LogEconomyEvent(
-				player,
-				flowEnum.Sink,
-				CURRENCY_NIGHT_PAY,
-				safeAmount,
-				safeEnding,
-				"Shop",
-				itemSku
-			)
-		end
+		svc:LogEconomyEvent(
+			player,
+			Enum.AnalyticsEconomyFlowType.Sink,
+			CURRENCY_NIGHT_PAY,
+			safeAmount,
+			safeEnding,
+			"Shop",
+			itemSku
+		)
 	end)
 end
 

@@ -13,9 +13,8 @@ local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
 local RemotesInit = require(Shared:WaitForChild("RemotesInit"))
 
 local Workspace = game:GetService("Workspace")
-local ServerFolder = script.Parent :: Instance
-local DataManager = require(ServerFolder:WaitForChild("DataManager"))
-local StaffHealthManager = require(ServerFolder:WaitForChild("StaffHealthManager"))
+local DataManager = require(script.Parent:WaitForChild("DataManager"))
+local StaffHealthManager = require(script.Parent:WaitForChild("StaffHealthManager"))
 
 local MonetizationService = {}
 
@@ -145,7 +144,7 @@ function MonetizationService.Init()
 	end)
 
 	-- Mua hoặc trang bị Skin màu ánh đèn pin thẩm mỹ bằng Lương Đêm
-	RemotesInit.GetEvent("FlashlightSkinRequest").OnServerEvent:Connect(function(player: Player, rawSkinId: any)
+	RemotesInit.GetEvent("FlashlightSkinRequest").OnServerEvent:Connect(function(player: Player, rawSkinId: unknown)
 		local now = os.clock()
 		if lastSkinClock[player] and (now - lastSkinClock[player]) < 0.6 then
 			return
@@ -156,7 +155,7 @@ function MonetizationService.Init()
 		end
 		local skinSpec = GameConfig.FLASHLIGHT_SKINS[rawSkinId]
 		local prof = DataManager.GetProfile(player)
-		if not skinSpec or not prof then
+		if not skinSpec or not prof or not DataManager.IsReady(player) then
 			return
 		end
 
@@ -165,7 +164,7 @@ function MonetizationService.Init()
 			if prof.EquippedFlashlightSkin ~= skinSpec.Id then
 				prof.EquippedFlashlightSkin = skinSpec.Id
 				MonetizationService.SyncPerksToClient(player)
-				task.spawn(DataManager.SavePlayer, player)
+				task.spawn(DataManager.SavePlayer, player, false)
 				RemotesInit.GetEvent("ShiftAlertBanner"):FireClient(
 					player,
 					{ Key = "SkinEquippedMsg", Args = { "@skin:" .. skinSpec.Id } },
@@ -191,7 +190,7 @@ function MonetizationService.Init()
 		prof.OwnedFlashlightSkins[skinSpec.Id] = true
 		prof.EquippedFlashlightSkin = skinSpec.Id
 		MonetizationService.SyncPerksToClient(player)
-		task.spawn(DataManager.SavePlayer, player)
+		task.spawn(DataManager.SavePlayer, player, false)
 		RemotesInit.GetEvent("ShiftAlertBanner"):FireClient(
 			player,
 			{ Key = "SkinUnlocked", Args = { "@skin:" .. skinSpec.Id } },
@@ -200,7 +199,7 @@ function MonetizationService.Init()
 	end)
 
 	-- Lưu tùy chọn cài đặt người chơi (Âm lượng SFX, Rung Cam, Chế độ Máy yếu Low-Spec, Ngôn ngữ VI/EN)
-	RemotesInit.GetEvent("UpdateSettingsRequest").OnServerEvent:Connect(function(player: Player, payload: any)
+	RemotesInit.GetEvent("UpdateSettingsRequest").OnServerEvent:Connect(function(player: Player, payload: unknown)
 		local now = os.clock()
 		if lastSettingsClock[player] and (now - lastSettingsClock[player]) < 0.45 then
 			return
@@ -210,39 +209,40 @@ function MonetizationService.Init()
 			return
 		end
 		local prof = DataManager.GetProfile(player)
-		if not prof then
+		if not prof or not DataManager.IsReady(player) then
 			return
 		end
 
+		local settingsTbl = payload :: { [string]: unknown }
 		local changed = false
-		if typeof(payload.SfxVolume) == "number" then
-			local clamped = math.floor(math.clamp(payload.SfxVolume, 0, 1) * 100 + 0.5) / 100
+		if typeof(settingsTbl.SfxVolume) == "number" then
+			local clamped = math.floor(math.clamp(settingsTbl.SfxVolume, 0, 1) * 100 + 0.5) / 100
 			if prof.SettingSfxVolume ~= clamped then
 				prof.SettingSfxVolume = clamped
 				changed = true
 			end
 		end
-		if typeof(payload.CameraShake) == "boolean" and prof.SettingCameraShake ~= payload.CameraShake then
-			prof.SettingCameraShake = payload.CameraShake
+		if typeof(settingsTbl.CameraShake) == "boolean" and prof.SettingCameraShake ~= settingsTbl.CameraShake then
+			prof.SettingCameraShake = settingsTbl.CameraShake
 			changed = true
 		end
-		if typeof(payload.LowSpecMode) == "boolean" and prof.SettingLowSpecMode ~= payload.LowSpecMode then
-			prof.SettingLowSpecMode = payload.LowSpecMode
+		if typeof(settingsTbl.LowSpecMode) == "boolean" and prof.SettingLowSpecMode ~= settingsTbl.LowSpecMode then
+			prof.SettingLowSpecMode = settingsTbl.LowSpecMode
 			changed = true
 		end
-		if typeof(payload.Language) == "string" then
-			if (payload.Language == "vi" or payload.Language == "en") and prof.SettingLanguage ~= payload.Language then
-				prof.SettingLanguage = payload.Language
+		if typeof(settingsTbl.Language) == "string" then
+			if (settingsTbl.Language == "vi" or settingsTbl.Language == "en") and prof.SettingLanguage ~= settingsTbl.Language then
+				prof.SettingLanguage = settingsTbl.Language
 				changed = true
 			end
 		end
 		if changed then
-			task.spawn(DataManager.SavePlayer, player)
+			task.spawn(DataManager.SavePlayer, player, false)
 		end
 	end)
 
 	-- Xác thực & đổi Giftcode cộng đồng 100% trên Server (lưu RedeemedCodes vào DataStore, 1 lần/tài khoản)
-	RemotesInit.GetEvent("RedeemGiftcodeRequest").OnServerEvent:Connect(function(player: Player, rawCode: any)
+	RemotesInit.GetEvent("RedeemGiftcodeRequest").OnServerEvent:Connect(function(player: Player, rawCode: unknown)
 		local resultRemote = RemotesInit.GetEvent("RedeemGiftcodeResult")
 		local now = os.clock()
 		if lastGiftcodeClock[player] and (now - lastGiftcodeClock[player]) < 1.0 then
@@ -275,7 +275,7 @@ function MonetizationService.Init()
 		end
 
 		local prof = DataManager.GetProfile(player)
-		if not prof then
+		if not prof or not DataManager.IsReady(player) then
 			resultRemote:FireClient(player, false, { Key = "GiftProfileLoading", Args = {} })
 			return
 		end
@@ -306,7 +306,7 @@ function MonetizationService.Init()
 	end)
 
 	-- Mua nâng cấp F2P bằng Lương Đêm (NightPay)
-	RemotesInit.GetEvent("BuyStaffUpgradeRequest").OnServerEvent:Connect(function(player: Player, upgradeId: any)
+	RemotesInit.GetEvent("BuyStaffUpgradeRequest").OnServerEvent:Connect(function(player: Player, upgradeId: unknown)
 		local now = os.clock()
 		if lastUpgradeClock[player] and (now - lastUpgradeClock[player]) < 0.8 then
 			return
@@ -322,7 +322,7 @@ function MonetizationService.Init()
 		end
 		local upg = GameConfig.STAFF_UPGRADES[upgradeId]
 		local prof = DataManager.GetProfile(player)
-		if not upg or not prof then
+		if not upg or not prof or not DataManager.IsReady(player) then
 			return
 		end
 
@@ -366,7 +366,7 @@ function MonetizationService.Init()
 		)
 	end)
 
-	RemotesInit.GetEvent("ShopPurchaseRequest").OnServerEvent:Connect(function(player: Player, kind: any, key: any)
+	RemotesInit.GetEvent("ShopPurchaseRequest").OnServerEvent:Connect(function(player: Player, kind: unknown, key: unknown)
 		local now = os.clock()
 		if lastShopClock[player] and (now - lastShopClock[player]) < 1.0 then
 			return
@@ -384,7 +384,7 @@ function MonetizationService.Init()
 		end
 
 		local prof = DataManager.GetProfile(player)
-		if not prof then
+		if not prof or not DataManager.IsReady(player) then
 			return
 		end
 		local studioFree = MonetizationConfig.DEV_FREE_TEST_IN_STUDIO and RunService:IsStudio()
@@ -467,8 +467,14 @@ function MonetizationService.Init()
 
 	MarketplaceService.ProcessReceipt = function(receipt)
 		local buyer = Players:GetPlayerByUserId(receipt.PlayerId)
+		if buyer and DataManager.IsLoading(buyer) then
+			local waitDeadline = os.clock() + 5.0
+			while DataManager.IsLoading(buyer) and buyer.Parent == Players and os.clock() < waitDeadline do
+				task.wait(0.1)
+			end
+		end
 		local prof = if buyer then DataManager.GetProfile(buyer) else nil
-		if not buyer or not prof then
+		if not buyer or buyer.Parent ~= Players or not prof or not DataManager.IsReady(buyer) then
 			return Enum.ProductPurchaseDecision.NotProcessedYet
 		end
 

@@ -517,6 +517,15 @@ GameConfig.STALKER = {
 	AttackCooldown = 1.2,
 }
 
+export type DifficultyModeSpec = {
+	Id: string,
+	DisplayName: string,
+	DisplayNameEN: string,
+	PayMultiplier: number,
+	AnomalyIntervalDelta: number,
+	MidShiftScareChance: number,
+}
+
 GameConfig.DIFFICULTY_MODES = {
 	Normal = {
 		Id = "Normal",
@@ -534,7 +543,7 @@ GameConfig.DIFFICULTY_MODES = {
 		AnomalyIntervalDelta = -3,
 		MidShiftScareChance = 1.0,
 	},
-}
+} :: { [string]: DifficultyModeSpec }
 
 -- 6. Bảng Âm Thanh 3D & Tâm Lý trong Siêu Thị
 GameConfig.SOUNDS = {
@@ -1385,7 +1394,7 @@ local BANNER_TEMPLATES: { [string]: { [string]: string } } = {
 	},
 }
 
-local function resolveLocalizedArg(lang: LanguageCode, value: any): any
+local function resolveLocalizedArg(lang: LanguageCode, value: unknown): unknown
 	if type(value) ~= "string" then
 		return value
 	end
@@ -1529,14 +1538,14 @@ function LocaleConfig.MutatorTitle(lang: LanguageCode, mutatorId: string): strin
 	return ""
 end
 
-function LocaleConfig.FormatBanner(lang: LanguageCode, key: string, args: { any }?): string
+function LocaleConfig.FormatBanner(lang: LanguageCode, key: string, args: { unknown }?): string
 	local tbl = BANNER_TEMPLATES[lang] or BANNER_TEMPLATES.vi
 	local tmpl = tbl[key] or BANNER_TEMPLATES.vi[key]
 	if not tmpl then
 		return key
 	end
 	if args and #args > 0 then
-		local resolved: { any } = {}
+		local resolved: { unknown } = {}
 		for i, v in ipairs(args) do
 			resolved[i] = resolveLocalizedArg(lang, v)
 		end
@@ -1562,6 +1571,21 @@ local MonetizationConfig = {}
 
 MonetizationConfig.DEV_FREE_TEST_IN_STUDIO = true
 
+export type GamepassSpec = {
+	Id: number,
+	DisplayName: string,
+	DisplayNameEN: string,
+	PriceRobux: number,
+	Description: string,
+}
+
+export type ProductSpec = {
+	Id: number,
+	DisplayName: string,
+	PriceRobux: number,
+	RewardAction: string,
+}
+
 MonetizationConfig.GAMEPASSES = {
 	EMFDetectorPass = {
 		Id = 0,
@@ -1584,7 +1608,7 @@ MonetizationConfig.GAMEPASSES = {
 		PriceRobux = 79,
 		Description = "Tăng tốc độ chạy lên 19.5 để cắt đuôi Thực Thể khi sập cầu dao",
 	},
-}
+} :: { [string]: GamepassSpec }
 
 MonetizationConfig.PRODUCTS = {
 	BecomeMonsterNext = {
@@ -1605,7 +1629,7 @@ MonetizationConfig.PRODUCTS = {
 		PriceRobux = 29,
 		RewardAction = "ReviveStaff",
 	},
-}
+} :: { [string]: ProductSpec }
 
 return MonetizationConfig
 ]]></string>
@@ -1709,10 +1733,15 @@ return RemotesInit
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
-local analyticsService: any = nil
-pcall(function()
-	analyticsService = game:GetService("AnalyticsService")
-end)
+local analyticsService: AnalyticsService? = nil
+do
+	local ok, svc = pcall(function()
+		return game:GetService("AnalyticsService")
+	end)
+	if ok and svc then
+		analyticsService = svc :: AnalyticsService
+	end
+end
 
 local AnalyticsTracker = {}
 
@@ -1751,7 +1780,7 @@ local function logOnboardingStep(player: Player, step: number, stepName: string)
 		return
 	end
 
-	local svc = analyticsService
+	local svc = analyticsService :: AnalyticsService
 	pcall(function()
 		svc:LogOnboardingFunnelStepEvent(player, step, stepName)
 	end)
@@ -1791,21 +1820,17 @@ function AnalyticsTracker.LogNightPaySource(
 	end
 	local safeEnding = math.max(0, math.floor(endingBalance))
 	local txType = transactionType or "Gameplay"
-	local svc = analyticsService
-
+	local svc = analyticsService :: AnalyticsService
 	pcall(function()
-		local flowEnum = (Enum :: any).AnalyticsEconomyFlowType
-		if flowEnum and flowEnum.Source then
-			svc:LogEconomyEvent(
-				player,
-				flowEnum.Source,
-				CURRENCY_NIGHT_PAY,
-				safeAmount,
-				safeEnding,
-				txType,
-				itemSku
-			)
-		end
+		svc:LogEconomyEvent(
+			player,
+			Enum.AnalyticsEconomyFlowType.Source,
+			CURRENCY_NIGHT_PAY,
+			safeAmount,
+			safeEnding,
+			txType,
+			itemSku
+		)
 	end)
 end
 
@@ -1823,21 +1848,18 @@ function AnalyticsTracker.LogNightPaySink(
 		return
 	end
 	local safeEnding = math.max(0, math.floor(endingBalance))
-	local svc = analyticsService
+	local svc = analyticsService :: AnalyticsService
 
 	pcall(function()
-		local flowEnum = (Enum :: any).AnalyticsEconomyFlowType
-		if flowEnum and flowEnum.Sink then
-			svc:LogEconomyEvent(
-				player,
-				flowEnum.Sink,
-				CURRENCY_NIGHT_PAY,
-				safeAmount,
-				safeEnding,
-				"Shop",
-				itemSku
-			)
-		end
+		svc:LogEconomyEvent(
+			player,
+			Enum.AnalyticsEconomyFlowType.Sink,
+			CURRENCY_NIGHT_PAY,
+			safeAmount,
+			safeEnding,
+			"Shop",
+			itemSku
+		)
 	end)
 end
 
@@ -1861,13 +1883,12 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local RemotesInit = require(Shared:WaitForChild("RemotesInit"))
 
-local ServerFolder = script.Parent :: Instance
-local AnalyticsTracker = require(ServerFolder:WaitForChild("AnalyticsTracker"))
-local BadgeManager = require(ServerFolder:WaitForChild("BadgeManager"))
-local DailyRetentionManager = require(ServerFolder:WaitForChild("DailyRetentionManager"))
-local DataManager = require(ServerFolder:WaitForChild("DataManager"))
-local MonetizationService = require(ServerFolder:WaitForChild("MonetizationService"))
-local StaffHealthManager = require(ServerFolder:WaitForChild("StaffHealthManager"))
+local AnalyticsTracker = require(script.Parent:WaitForChild("AnalyticsTracker"))
+local BadgeManager = require(script.Parent:WaitForChild("BadgeManager"))
+local DailyRetentionManager = require(script.Parent:WaitForChild("DailyRetentionManager"))
+local DataManager = require(script.Parent:WaitForChild("DataManager"))
+local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
+local StaffHealthManager = require(script.Parent:WaitForChild("StaffHealthManager"))
 
 local AnomalyManager = {}
 
@@ -1879,7 +1900,7 @@ type PropSnapshot = {
 	Transparency: number,
 }
 
-local storeRef: Model = nil :: any
+local storeRef: Model? = nil
 local baseline: { [BasePart]: PropSnapshot } = {}
 local activeByZone: { [string]: GameConfig.AnomalySpec } = {}
 local falseReportsByPlayer: { [Player]: number } = {}
@@ -1890,7 +1911,7 @@ local dynamicAnimAcc = 0
 local DYNAMIC_ANIM_STEP_INTERVAL = 0.08 -- ~12.5 Hz giúp giảm ~80% băng thông đồng bộ mạng cho Mobile yếu
 
 local function playStoreSound(soundName: string)
-	local floor = storeRef and storeRef.PrimaryPart
+	local floor = if storeRef then storeRef.PrimaryPart else nil
 	local snd = if floor then floor:FindFirstChild(soundName) :: Sound? else nil
 	if snd then
 		snd:Play()
@@ -1981,6 +2002,9 @@ local function setSurfaceLabel(
 end
 
 local function applyAnomalyVisual(anomalyId: string, enable: boolean)
+	if not storeRef then
+		return
+	end
 	local props = storeRef:FindFirstChild("AnomalyProps")
 	local lights = storeRef:FindFirstChild("CeilingLights")
 	if not props or not lights then
@@ -2928,7 +2952,7 @@ function AnomalyManager.Init(storeModel: Model)
 					BadgeManager.Award(player, "AnomalyLegend40")
 				end
 				StaffHealthManager.RefreshNameBadge(player)
-				task.spawn(DataManager.SavePlayer, player)
+				task.spawn(DataManager.SavePlayer, player, false)
 				RemotesInit.GetEvent("ShiftAlertBanner"):FireAllClients(
 					{
 						Key = "AnomalyMilestone",
@@ -3044,7 +3068,7 @@ function AnomalyManager.Init(storeModel: Model)
 			lastSabotageClock[player] = now
 			prof.MonsterSabotageCharges -= 1
 			MonetizationService.SyncPerksToClient(player)
-			task.spawn(DataManager.SavePlayer, player)
+			task.spawn(DataManager.SavePlayer, player, false)
 			RemotesInit.GetEvent("ShiftAlertBanner"):FireAllClients(
 				{ Key = "SabotageUsed", Args = {} },
 				Color3.fromRGB(205, 90, 255)
@@ -3118,7 +3142,7 @@ function BadgeManager.Award(player: Player, badgeKey: string)
 			return
 		end
 		local okAward, err = pcall(function()
-			BadgeService:AwardBadge(userId, badgeId)
+			BadgeService:AwardBadgeAsync(userId, badgeId)
 		end)
 		if not okAward then
 			warn("[BadgeManager] Khong the trao huy hieu " .. badgeKey .. ": " .. tostring(err))
@@ -3149,13 +3173,12 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local RemotesInit = require(Shared:WaitForChild("RemotesInit"))
 
-local ServerFolder = script.Parent :: Instance
-local AnomalyManager = require(ServerFolder:WaitForChild("AnomalyManager"))
-local StaffHealthManager = require(ServerFolder:WaitForChild("StaffHealthManager"))
+local AnomalyManager = require(script.Parent:WaitForChild("AnomalyManager"))
+local StaffHealthManager = require(script.Parent:WaitForChild("StaffHealthManager"))
 
 local BlackoutHuntDirector = {}
 
-local storeRef: Model = nil :: any
+local storeRef: Model? = nil
 local isBlackout = false
 local blackoutElapsed = 0
 local shiftBlackoutCount = 0
@@ -3247,7 +3270,7 @@ end
 
 
 local function playStoreSound(soundName: string)
-	local floor = storeRef and storeRef.PrimaryPart
+	local floor = if storeRef then storeRef.PrimaryPart else nil
 	local snd = if floor then floor:FindFirstChild(soundName) :: Sound? else nil
 	if snd then
 		snd:Play()
@@ -3268,7 +3291,11 @@ local function restoreLampNormalState(lamp: BasePart)
 end
 
 local function setStoreLightingBlackout(blackoutActive: boolean)
-	local ceilingLights = storeRef:FindFirstChild("CeilingLights")
+	local store = storeRef
+	if not store then
+		return
+	end
+	local ceilingLights = store:FindFirstChild("CeilingLights")
 	if ceilingLights then
 		for _, lamp in ipairs(ceilingLights:GetChildren()) do
 			if lamp:IsA("BasePart") then
@@ -3289,7 +3316,7 @@ local function setStoreLightingBlackout(blackoutActive: boolean)
 	end
 
 	-- Bật dải đèn sàn khẩn cấp dẫn lối về Tủ Sắt & Cầu Dao khi Sập Cầu Dao (ẩn hoàn toàn khi có điện)
-	local structure = storeRef:FindFirstChild("Structure")
+	local structure = store:FindFirstChild("Structure")
 	if structure then
 		for stripIdx = 1, 6 do
 			local strip = structure:FindFirstChild("EmergencyFloorStrip_" .. tostring(stripIdx))
@@ -3300,7 +3327,7 @@ local function setStoreLightingBlackout(blackoutActive: boolean)
 	end
 
 	-- Tắt tiếng rè đèn huỳnh quang khi Sập Cầu Dao (tạo khoảng lặng rùng rợn) & bật lại khi có điện
-	local floor = storeRef and storeRef.PrimaryPart
+	local floor = store.PrimaryPart
 	local humSnd = if floor then floor:FindFirstChild("FluorescentHum") :: Sound? else nil
 	if humSnd then
 		if blackoutActive then
@@ -3315,7 +3342,7 @@ local function setStoreLightingBlackout(blackoutActive: boolean)
 		AnomalyManager.ReapplyActiveVisuals()
 	end
 
-	local fuseBox = storeRef:FindFirstChild("FuseBox")
+	local fuseBox = store:FindFirstChild("FuseBox")
 	local fusePrompt = if fuseBox then fuseBox:FindFirstChild("FuseResetPrompt") :: ProximityPrompt? else nil
 	if fusePrompt then
 		fusePrompt.Enabled = blackoutActive
@@ -3738,7 +3765,8 @@ local function dimCeilingLampTemporarily(lamp: BasePart?, durationSec: number)
 end
 
 function BlackoutHuntDirector.TriggerMidShiftScare(forcedVariant: number?)
-	if isBlackout or not storeRef then
+	local store = storeRef
+	if isBlackout or not store then
 		return
 	end
 
@@ -3746,8 +3774,8 @@ function BlackoutHuntDirector.TriggerMidShiftScare(forcedVariant: number?)
 		then math.clamp(math.floor(forcedVariant), 1, 3)
 		else math.random(1, 3)
 
-	local ceilingLights = storeRef:FindFirstChild("CeilingLights")
-	local props = storeRef:FindFirstChild("AnomalyProps")
+	local ceilingLights = store:FindFirstChild("CeilingLights")
+	local props = store:FindFirstChild("AnomalyProps")
 
 	-- Kịch bản 2: Đài Radio Quầy Thu Ngân tự bật sóng rè 3D (không biến đổi AnomalyProps để tránh báo cáo nhầm [R])
 	if variant == 2 then
@@ -3804,7 +3832,7 @@ function BlackoutHuntDirector.TriggerMidShiftScare(forcedVariant: number?)
 		Color3.fromRGB(220, 165, 255)
 	)
 
-	local structure = storeRef:FindFirstChild("Structure")
+	local structure = store:FindFirstChild("Structure")
 	local visitor = if structure then structure:FindFirstChild("MidShiftVisitor") :: BasePart? else nil
 	local visitorEyes = if structure then structure:FindFirstChild("MidShiftVisitorEyes") :: BasePart? else nil
 	if visitor then
@@ -3993,9 +4021,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local RemotesInit = require(Shared:WaitForChild("RemotesInit"))
 
-local ServerFolder = script.Parent :: Instance
-local DataManager = require(ServerFolder:WaitForChild("DataManager"))
-local MonetizationService = require(ServerFolder:WaitForChild("MonetizationService"))
+local DataManager = require(script.Parent:WaitForChild("DataManager"))
+local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
 
 local DailyRetentionManager = {}
 
@@ -4157,7 +4184,7 @@ function DailyRetentionManager.Init()
 		end
 
 		local prof = DataManager.EnsureDailyQuestDay(player)
-		if not prof then
+		if not prof or not DataManager.IsReady(player) then
 			return
 		end
 
@@ -4189,7 +4216,7 @@ function DailyRetentionManager.Init()
 
 		MonetizationService.SyncPerksToClient(player)
 		DailyRetentionManager.SyncProgressionToClient(player, nil)
-		task.spawn(DataManager.SavePlayer, player)
+		task.spawn(DataManager.SavePlayer, player, false)
 
 		RemotesInit.GetEvent("ShiftAlertBanner"):FireClient(
 			player,
@@ -4198,7 +4225,7 @@ function DailyRetentionManager.Init()
 		)
 	end)
 
-	RemotesInit.GetEvent("ClaimDailyQuestRequest").OnServerEvent:Connect(function(player: Player, rawQuestId: any)
+	RemotesInit.GetEvent("ClaimDailyQuestRequest").OnServerEvent:Connect(function(player: Player, rawQuestId: unknown)
 		local now = os.clock()
 		if lastQuestClaimClock[player] and (now - lastQuestClaimClock[player]) < 1.0 then
 			return
@@ -4213,7 +4240,7 @@ function DailyRetentionManager.Init()
 		end
 
 		local prof = DataManager.EnsureDailyQuestDay(player)
-		if not prof then
+		if not prof or not DataManager.IsReady(player) then
 			return
 		end
 
@@ -4251,7 +4278,7 @@ function DailyRetentionManager.Init()
 
 		MonetizationService.SyncPerksToClient(player)
 		DailyRetentionManager.SyncProgressionToClient(player, nil)
-		task.spawn(DataManager.SavePlayer, player)
+		task.spawn(DataManager.SavePlayer, player, false)
 
 		RemotesInit.GetEvent("ShiftAlertBanner"):FireClient(
 			player,
@@ -4275,6 +4302,7 @@ return DailyRetentionManager
 -- 3. Lưu song song (Parallel BindToClose) an toàn trước khi đóng phòng.
 
 local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -4283,20 +4311,29 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 
-local ServerFolder = script.Parent :: Instance
-local AnalyticsTracker = require(ServerFolder:WaitForChild("AnalyticsTracker"))
+local AnalyticsTracker = require(script.Parent:WaitForChild("AnalyticsTracker"))
 
 local DataManager = {}
 
+local IS_STUDIO = RunService:IsStudio()
 local DATASTORE_NAME = "NightShiftAnomaly_Data_v2"
+local DATA_SCHEMA_VERSION = 2
+local SESSION_LOCK_TTL_SEC = 300
 local MAX_SAVED_RECEIPTS = 50
+local CURRENT_JOB_ID = if #game.JobId > 0 then game.JobId else HttpService:GenerateGUID(false)
 
 local store: GlobalDataStore? = nil
 pcall(function()
 	store = DataStoreService:GetDataStore(DATASTORE_NAME)
 end)
 
+export type SessionLock = {
+	jobId: string,
+	lockedAt: number,
+}
+
 export type StaffProfile = {
+	SessionLock: SessionLock?,
 	NightPay: number,
 	ShiftsSurvived: number,
 	AnomaliesCleared: number,
@@ -4345,10 +4382,14 @@ local profiles: { [Player]: StaffProfile } = {}
 local shiftContributions: { [number]: ShiftContributionEntry } = {}
 local savingLocks: { [Player]: boolean } = {}
 local pendingSaveFlags: { [Player]: boolean } = {}
+local pendingReleaseFlags: { [Player]: boolean } = {}
 local lastSaveSuccess: { [Player]: boolean } = {}
+local loadingPlayers: { [Player]: boolean } = {}
+local lockOwned: { [Player]: boolean } = {}
 
 local function defaultProfile(loadedOk: boolean): StaffProfile
 	return {
+		SessionLock = nil,
 		NightPay = 40,
 		ShiftsSurvived = 0,
 		AnomaliesCleared = 0,
@@ -4421,16 +4462,48 @@ end
 function DataManager.LoadPlayer(player: Player): StaffProfile?
 	local prof = defaultProfile(store == nil)
 	local key = "Staff_" .. tostring(player.UserId)
+	loadingPlayers[player] = true
+	lockOwned[player] = false
 
 	if store then
-		local storeRef = store
+		local storeRef: GlobalDataStore = store
 		for _ = 1, 3 do
-			local ok, saved = pcall(function()
-				return storeRef:GetAsync(key)
+			local rawLoaded: unknown = nil
+			local lockBusy = false
+			local ok = pcall(function()
+				storeRef:UpdateAsync(key, function(oldRaw: unknown): unknown
+					rawLoaded = nil
+					lockBusy = false
+					local nowSec = os.time()
+					local nextData: { [string]: unknown } = {}
+					if type(oldRaw) == "table" then
+						local oldTbl = oldRaw :: { [string]: unknown }
+						local oldLock = oldTbl.SessionLock
+						if type(oldLock) == "table" then
+							local lockTbl = oldLock :: { jobId: unknown, lockedAt: unknown }
+							local lockJob = if type(lockTbl.jobId) == "string" then lockTbl.jobId else ""
+							local lockedAt = if type(lockTbl.lockedAt) == "number" then lockTbl.lockedAt else 0
+							if lockJob ~= "" and lockJob ~= CURRENT_JOB_ID and (nowSec - lockedAt) < SESSION_LOCK_TTL_SEC then
+								lockBusy = true
+								return nil
+							end
+						end
+						for k, v in pairs(oldTbl) do
+							nextData[k] = v
+						end
+						rawLoaded = oldRaw
+					end
+					nextData.SchemaVersion = DATA_SCHEMA_VERSION
+					nextData.SessionLock = { jobId = CURRENT_JOB_ID, lockedAt = nowSec }
+					return nextData
+				end)
 			end)
-			if ok then
+			if ok and not lockBusy then
 				prof.LoadedFromStore = true
-				if type(saved) == "table" then
+				lockOwned[player] = true
+				prof.SessionLock = { jobId = CURRENT_JOB_ID, lockedAt = os.time() }
+				if type(rawLoaded) == "table" then
+					local saved = rawLoaded :: { [string]: unknown }
 					prof.NightPay = tonumber(saved.NightPay) or prof.NightPay
 					prof.ShiftsSurvived = tonumber(saved.ShiftsSurvived) or 0
 					prof.AnomaliesCleared = tonumber(saved.AnomaliesCleared) or 0
@@ -4454,28 +4527,28 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 						prof.HasInventoryChiefBadge = true
 					end
 					if type(saved.ProcessedReceipts) == "table" then
-						for _, rId in ipairs(saved.ProcessedReceipts) do
+						for _, rId in ipairs(saved.ProcessedReceipts :: { unknown }) do
 							if type(rId) == "string" then
 								table.insert(prof.ProcessedReceipts, rId)
 							end
 						end
 					end
 					if type(saved.RedeemedCodes) == "table" then
-						for codeKey, isRedeemed in pairs(saved.RedeemedCodes) do
+						for codeKey, isRedeemed in pairs(saved.RedeemedCodes :: { [unknown]: unknown }) do
 							if type(codeKey) == "string" and isRedeemed == true then
 								prof.RedeemedCodes[codeKey] = true
 							end
 						end
 					end
 					if type(saved.DiscoveredAnomalies) == "table" then
-						for aId, found in pairs(saved.DiscoveredAnomalies) do
+						for aId, found in pairs(saved.DiscoveredAnomalies :: { [unknown]: unknown }) do
 							if type(aId) == "string" and found == true then
 								prof.DiscoveredAnomalies[aId] = true
 							end
 						end
 					end
 					if type(saved.ClaimedIndexMilestones) == "table" then
-						for mId, claimed in pairs(saved.ClaimedIndexMilestones) do
+						for mId, claimed in pairs(saved.ClaimedIndexMilestones :: { [unknown]: unknown }) do
 							if type(mId) == "string" and claimed == true then
 								prof.ClaimedIndexMilestones[mId] = true
 							end
@@ -4485,14 +4558,14 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 					prof.LastLoginClaimDay = tonumber(saved.LastLoginClaimDay) or 0
 					prof.DailyQuestDay = tonumber(saved.DailyQuestDay) or 0
 					if type(saved.DailyQuestProgress) == "table" then
-						for qId, val in pairs(saved.DailyQuestProgress) do
+						for qId, val in pairs(saved.DailyQuestProgress :: { [unknown]: unknown }) do
 							if type(qId) == "string" and type(val) == "number" then
 								prof.DailyQuestProgress[qId] = math.max(0, math.floor(val))
 							end
 						end
 					end
 					if type(saved.DailyQuestClaimed) == "table" then
-						for qId, claimed in pairs(saved.DailyQuestClaimed) do
+						for qId, claimed in pairs(saved.DailyQuestClaimed :: { [unknown]: unknown }) do
 							if type(qId) == "string" and claimed == true then
 								prof.DailyQuestClaimed[qId] = true
 							end
@@ -4513,7 +4586,7 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 						end
 					end
 					if type(saved.OwnedFlashlightSkins) == "table" then
-						for skinId, owned in pairs(saved.OwnedFlashlightSkins) do
+						for skinId, owned in pairs(saved.OwnedFlashlightSkins :: { [unknown]: unknown }) do
 							if type(skinId) == "string" and owned == true and GameConfig.FLASHLIGHT_SKINS[skinId] then
 								prof.OwnedFlashlightSkins[skinId] = true
 							end
@@ -4536,7 +4609,33 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 		end
 	end
 
+	loadingPlayers[player] = nil
+
 	if player.Parent ~= Players then
+		if lockOwned[player] and store then
+			local storeRef: GlobalDataStore = store
+			task.spawn(function()
+				pcall(function()
+					storeRef:UpdateAsync(key, function(oldRaw: unknown): unknown
+						if type(oldRaw) ~= "table" then
+							return nil
+						end
+						local oldTbl = oldRaw :: { [string]: unknown }
+						local oldLock = oldTbl.SessionLock
+						if type(oldLock) == "table" then
+							local lockTbl = oldLock :: { jobId: unknown, lockedAt: unknown }
+							if lockTbl.jobId == CURRENT_JOB_ID then
+								local nextTbl = table.clone(oldTbl)
+								nextTbl.SessionLock = nil
+								return nextTbl
+							end
+						end
+						return nil
+					end)
+				end)
+			end)
+		end
+		lockOwned[player] = nil
 		return nil
 	end
 
@@ -4545,19 +4644,30 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 	return prof
 end
 
-function DataManager.SavePlayer(player: Player): boolean
+function DataManager.IsLoading(player: Player): boolean
+	return loadingPlayers[player] == true
+end
+
+function DataManager.IsReady(player: Player): boolean
+	return profiles[player] ~= nil and (lockOwned[player] == true or IS_STUDIO)
+end
+
+function DataManager.SavePlayer(player: Player, releaseLock: boolean?): boolean
 	local prof = profiles[player]
 	if not prof or not store then
 		return true
 	end
-	if not prof.LoadedFromStore then
-		warn("[DataManager] Bo qua SetAsync cho " .. player.Name .. " vi GetAsync ban dau chua thanh cong.")
+	if not prof.LoadedFromStore or not lockOwned[player] then
+		warn("[DataManager] Bo qua SavePlayer cho " .. player.Name .. " vi chua giu SessionLock (bao ve du lieu cu).")
 		return false
 	end
 
 	-- Tuần tự hóa lệnh ghi DataStore theo từng người chơi: luồng sau chỉ chờ flush mới nhất (không ghi đúp 3 lần!)
 	if savingLocks[player] then
 		pendingSaveFlags[player] = true
+		if releaseLock == true then
+			pendingReleaseFlags[player] = true
+		end
 		local waitUntil = os.clock() + 5.0
 		while savingLocks[player] and os.clock() < waitUntil do
 			task.wait(0.05)
@@ -4567,19 +4677,24 @@ function DataManager.SavePlayer(player: Player): boolean
 
 	savingLocks[player] = true
 	pendingSaveFlags[player] = nil
+	pendingReleaseFlags[player] = nil
 	lastSaveSuccess[player] = false
 
-	local storeRef = store
+	local storeRef = store :: GlobalDataStore
 	local key = "Staff_" .. tostring(player.UserId)
 	local finalOk = false
 
 	repeat
+		local shouldRelease = (releaseLock == true) or (pendingReleaseFlags[player] == true)
 		pendingSaveFlags[player] = nil
+		pendingReleaseFlags[player] = nil
 		local curProf = profiles[player]
 		if not curProf then
 			break
 		end
-		local data = {
+		local data: { [string]: unknown } = {
+			SchemaVersion = DATA_SCHEMA_VERSION,
+			SessionLock = if shouldRelease then nil else { jobId = CURRENT_JOB_ID, lockedAt = os.time() },
 			NightPay = curProf.NightPay,
 			ShiftsSurvived = curProf.ShiftsSurvived,
 			AnomaliesCleared = curProf.AnomaliesCleared,
@@ -4613,21 +4728,142 @@ function DataManager.SavePlayer(player: Player): boolean
 			FlawlessShifts = curProf.FlawlessShifts,
 		}
 		finalOk = false
+		local lockStolen = false
 		for _ = 1, 3 do
 			local ok = pcall(function()
-				storeRef:SetAsync(key, data)
+				storeRef:UpdateAsync(key, function(oldRaw: unknown): unknown
+					lockStolen = false
+					local nowSec = os.time()
+					if type(oldRaw) == "table" then
+						local oldData = oldRaw :: { [string]: unknown }
+						local oldLock = oldData.SessionLock
+						if type(oldLock) == "table" then
+							local lockTbl = oldLock :: { jobId: unknown, lockedAt: unknown }
+							local lockJob = if type(lockTbl.jobId) == "string" then lockTbl.jobId else ""
+							local lockedAt = if type(lockTbl.lockedAt) == "number" then lockTbl.lockedAt else 0
+							if lockJob ~= "" and lockJob ~= CURRENT_JOB_ID and (nowSec - lockedAt) < SESSION_LOCK_TTL_SEC then
+								lockStolen = true
+								return nil
+							end
+						end
+
+						data.HasEMFDetector = (curProf.HasEMFDetector == true) or (oldData.HasEMFDetector == true)
+						data.HasSeniorVIP = (curProf.HasSeniorVIP == true) or (oldData.HasSeniorVIP == true)
+						data.HasSprintShoes = (curProf.HasSprintShoes == true) or (oldData.HasSprintShoes == true)
+						data.HasHighBeam = (curProf.HasHighBeam == true) or (oldData.HasHighBeam == true)
+						data.HasCoffeeBoost = (curProf.HasCoffeeBoost == true) or (oldData.HasCoffeeBoost == true)
+						data.HasInventoryChiefBadge = (curProf.HasInventoryChiefBadge == true) or (oldData.HasInventoryChiefBadge == true)
+
+						local mergedReceipts: { string } = {}
+						local seenReceipts: { [string]: boolean } = {}
+						if type(oldData.ProcessedReceipts) == "table" then
+							for _, rId in ipairs(oldData.ProcessedReceipts :: { unknown }) do
+								if type(rId) == "string" and not seenReceipts[rId] then
+									seenReceipts[rId] = true
+									table.insert(mergedReceipts, rId)
+								end
+							end
+						end
+						for _, rId in ipairs(curProf.ProcessedReceipts) do
+							if not seenReceipts[rId] then
+								seenReceipts[rId] = true
+								table.insert(mergedReceipts, rId)
+							end
+						end
+						while #mergedReceipts > MAX_SAVED_RECEIPTS do
+							table.remove(mergedReceipts, 1)
+						end
+						data.ProcessedReceipts = mergedReceipts
+
+						local mergedCodes: { [string]: boolean } = {}
+						if type(oldData.RedeemedCodes) == "table" then
+							for k, v in pairs(oldData.RedeemedCodes :: { [unknown]: unknown }) do
+								if type(k) == "string" and v == true then
+									mergedCodes[k] = true
+								end
+							end
+						end
+						for k, v in pairs(curProf.RedeemedCodes) do
+							if v == true then
+								mergedCodes[k] = true
+							end
+						end
+						data.RedeemedCodes = mergedCodes
+
+						local mergedAnoms: { [string]: boolean } = {}
+						if type(oldData.DiscoveredAnomalies) == "table" then
+							for k, v in pairs(oldData.DiscoveredAnomalies :: { [unknown]: unknown }) do
+								if type(k) == "string" and v == true then
+									mergedAnoms[k] = true
+								end
+							end
+						end
+						for k, v in pairs(curProf.DiscoveredAnomalies) do
+							if v == true then
+								mergedAnoms[k] = true
+							end
+						end
+						data.DiscoveredAnomalies = mergedAnoms
+
+						local mergedMilestones: { [string]: boolean } = {}
+						if type(oldData.ClaimedIndexMilestones) == "table" then
+							for k, v in pairs(oldData.ClaimedIndexMilestones :: { [unknown]: unknown }) do
+								if type(k) == "string" and v == true then
+									mergedMilestones[k] = true
+								end
+							end
+						end
+						for k, v in pairs(curProf.ClaimedIndexMilestones) do
+							if v == true then
+								mergedMilestones[k] = true
+							end
+						end
+						data.ClaimedIndexMilestones = mergedMilestones
+
+						local mergedSkins: { [string]: boolean } = { ClassicWarm = true }
+						if type(oldData.OwnedFlashlightSkins) == "table" then
+							for k, v in pairs(oldData.OwnedFlashlightSkins :: { [unknown]: unknown }) do
+								if type(k) == "string" and v == true and GameConfig.FLASHLIGHT_SKINS[k] then
+									mergedSkins[k] = true
+								end
+							end
+						end
+						for k, v in pairs(curProf.OwnedFlashlightSkins) do
+							if v == true then
+								mergedSkins[k] = true
+							end
+						end
+						data.OwnedFlashlightSkins = mergedSkins
+					end
+					data.SchemaVersion = DATA_SCHEMA_VERSION
+					data.SessionLock = if shouldRelease then nil else { jobId = CURRENT_JOB_ID, lockedAt = nowSec }
+					return data
+				end)
 			end)
+			if lockStolen then
+				lockOwned[player] = false
+				finalOk = false
+				break
+			end
 			if ok then
 				finalOk = true
+				if shouldRelease then
+					lockOwned[player] = false
+					curProf.SessionLock = nil
+				end
 				break
 			end
 			task.wait(0.4)
+		end
+		if lockStolen then
+			break
 		end
 	until not pendingSaveFlags[player]
 
 	lastSaveSuccess[player] = finalOk
 	savingLocks[player] = nil
 	pendingSaveFlags[player] = nil
+	pendingReleaseFlags[player] = nil
 	return finalOk
 end
 
@@ -4966,11 +5202,14 @@ function DataManager.RecordFlawlessShift(player: Player)
 end
 
 function DataManager.CleanupPlayer(player: Player)
-	DataManager.SavePlayer(player)
+	DataManager.SavePlayer(player, true)
 	profiles[player] = nil
 	savingLocks[player] = nil
 	pendingSaveFlags[player] = nil
+	pendingReleaseFlags[player] = nil
 	lastSaveSuccess[player] = nil
+	loadingPlayers[player] = nil
+	lockOwned[player] = nil
 end
 
 function DataManager.Init()
@@ -4978,7 +5217,7 @@ function DataManager.Init()
 		while true do
 			task.wait(120)
 			for _, plr in ipairs(Players:GetPlayers()) do
-				task.spawn(DataManager.SavePlayer, plr)
+				task.spawn(DataManager.SavePlayer, plr, false)
 			end
 		end
 	end)
@@ -4988,7 +5227,7 @@ function DataManager.Init()
 		local remaining = #list
 		for _, plr in ipairs(list) do
 			task.spawn(function()
-				DataManager.SavePlayer(plr)
+				DataManager.SavePlayer(plr, true)
 				remaining -= 1
 			end)
 		end
@@ -5014,8 +5253,7 @@ local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
-local ServerFolder = script.Parent :: Instance
-local DataManager = require(ServerFolder:WaitForChild("DataManager"))
+local DataManager = require(script.Parent:WaitForChild("DataManager"))
 
 local GlobalLeaderboardManager = {}
 
@@ -5243,7 +5481,7 @@ end
 
 function GlobalLeaderboardManager.RecordPlayerStats(player: Player)
 	local prof = DataManager.GetProfile(player)
-	if not prof or not prof.LoadedFromStore then
+	if not prof or not prof.LoadedFromStore or not DataManager.IsReady(player) then
 		return
 	end
 	if RunService:IsStudio() then
@@ -5262,20 +5500,26 @@ function GlobalLeaderboardManager.RecordPlayerStats(player: Player)
 
 	local key = tostring(uid)
 	if shiftsOrderedStore and prof.ShiftsSurvived > 0 then
-		local storeRef = shiftsOrderedStore
+		local storeRef: OrderedDataStore = shiftsOrderedStore
 		local val = math.floor(prof.ShiftsSurvived)
 		task.spawn(function()
 			pcall(function()
-				storeRef:SetAsync(key, val)
+				storeRef:UpdateAsync(key, function(oldVal: number?): (number, { number }?, {}?)
+					local prevNum = if type(oldVal) == "number" then oldVal else 0
+					return math.max(prevNum, val), nil, nil
+				end)
 			end)
 		end)
 	end
 	if anomsOrderedStore and prof.AnomaliesCleared > 0 then
-		local storeRef = anomsOrderedStore
+		local storeRef: OrderedDataStore = anomsOrderedStore
 		local val = math.floor(prof.AnomaliesCleared)
 		task.spawn(function()
 			pcall(function()
-				storeRef:SetAsync(key, val)
+				storeRef:UpdateAsync(key, function(oldVal: number?): (number, { number }?, {}?)
+					local prevNum = if type(oldVal) == "number" then oldVal else 0
+					return math.max(prevNum, val), nil, nil
+				end)
 			end)
 		end)
 	end
@@ -5408,7 +5652,7 @@ local function arePlayersFriends(plrA: Player, plrB: Player): boolean
 		return cached
 	end
 	local ok, isFr = pcall(function()
-		return plrA:IsFriendsWith(plrB.UserId)
+		return plrA:IsFriendsWithAsync(plrB.UserId)
 	end)
 	local result = ok and isFr == true
 	friendPairCache[key] = result
@@ -5431,7 +5675,7 @@ local function recomputeFriendBonuses()
 end
 
 -- Quick-Ping Đồng Đội 1 chạm (Co-op Mobile-First, cooldown 3s, hiện Billboard 3D 4.5s)
-RemotesInit.GetEvent("TeamPingRequest").OnServerEvent:Connect(function(player: Player, rawPingId: any)
+RemotesInit.GetEvent("TeamPingRequest").OnServerEvent:Connect(function(player: Player, rawPingId: unknown)
 	local now = os.clock()
 	if lastPingClock[player] and (now - lastPingClock[player]) < 3.0 then
 		return
@@ -5519,7 +5763,7 @@ local function broadcastDifficultyVotes()
 	end
 end
 
-RemotesInit.GetEvent("VoteDifficultyRequest").OnServerEvent:Connect(function(player: Player, rawMode: any)
+RemotesInit.GetEvent("VoteDifficultyRequest").OnServerEvent:Connect(function(player: Player, rawMode: unknown)
 	local now = os.clock()
 	if lastVoteClock[player] and (now - lastVoteClock[player]) < 0.8 then
 		return
@@ -6129,9 +6373,8 @@ local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
 local RemotesInit = require(Shared:WaitForChild("RemotesInit"))
 
 local Workspace = game:GetService("Workspace")
-local ServerFolder = script.Parent :: Instance
-local DataManager = require(ServerFolder:WaitForChild("DataManager"))
-local StaffHealthManager = require(ServerFolder:WaitForChild("StaffHealthManager"))
+local DataManager = require(script.Parent:WaitForChild("DataManager"))
+local StaffHealthManager = require(script.Parent:WaitForChild("StaffHealthManager"))
 
 local MonetizationService = {}
 
@@ -6261,7 +6504,7 @@ function MonetizationService.Init()
 	end)
 
 	-- Mua hoặc trang bị Skin màu ánh đèn pin thẩm mỹ bằng Lương Đêm
-	RemotesInit.GetEvent("FlashlightSkinRequest").OnServerEvent:Connect(function(player: Player, rawSkinId: any)
+	RemotesInit.GetEvent("FlashlightSkinRequest").OnServerEvent:Connect(function(player: Player, rawSkinId: unknown)
 		local now = os.clock()
 		if lastSkinClock[player] and (now - lastSkinClock[player]) < 0.6 then
 			return
@@ -6272,7 +6515,7 @@ function MonetizationService.Init()
 		end
 		local skinSpec = GameConfig.FLASHLIGHT_SKINS[rawSkinId]
 		local prof = DataManager.GetProfile(player)
-		if not skinSpec or not prof then
+		if not skinSpec or not prof or not DataManager.IsReady(player) then
 			return
 		end
 
@@ -6281,7 +6524,7 @@ function MonetizationService.Init()
 			if prof.EquippedFlashlightSkin ~= skinSpec.Id then
 				prof.EquippedFlashlightSkin = skinSpec.Id
 				MonetizationService.SyncPerksToClient(player)
-				task.spawn(DataManager.SavePlayer, player)
+				task.spawn(DataManager.SavePlayer, player, false)
 				RemotesInit.GetEvent("ShiftAlertBanner"):FireClient(
 					player,
 					{ Key = "SkinEquippedMsg", Args = { "@skin:" .. skinSpec.Id } },
@@ -6307,7 +6550,7 @@ function MonetizationService.Init()
 		prof.OwnedFlashlightSkins[skinSpec.Id] = true
 		prof.EquippedFlashlightSkin = skinSpec.Id
 		MonetizationService.SyncPerksToClient(player)
-		task.spawn(DataManager.SavePlayer, player)
+		task.spawn(DataManager.SavePlayer, player, false)
 		RemotesInit.GetEvent("ShiftAlertBanner"):FireClient(
 			player,
 			{ Key = "SkinUnlocked", Args = { "@skin:" .. skinSpec.Id } },
@@ -6316,7 +6559,7 @@ function MonetizationService.Init()
 	end)
 
 	-- Lưu tùy chọn cài đặt người chơi (Âm lượng SFX, Rung Cam, Chế độ Máy yếu Low-Spec, Ngôn ngữ VI/EN)
-	RemotesInit.GetEvent("UpdateSettingsRequest").OnServerEvent:Connect(function(player: Player, payload: any)
+	RemotesInit.GetEvent("UpdateSettingsRequest").OnServerEvent:Connect(function(player: Player, payload: unknown)
 		local now = os.clock()
 		if lastSettingsClock[player] and (now - lastSettingsClock[player]) < 0.45 then
 			return
@@ -6326,39 +6569,40 @@ function MonetizationService.Init()
 			return
 		end
 		local prof = DataManager.GetProfile(player)
-		if not prof then
+		if not prof or not DataManager.IsReady(player) then
 			return
 		end
 
+		local settingsTbl = payload :: { [string]: unknown }
 		local changed = false
-		if typeof(payload.SfxVolume) == "number" then
-			local clamped = math.floor(math.clamp(payload.SfxVolume, 0, 1) * 100 + 0.5) / 100
+		if typeof(settingsTbl.SfxVolume) == "number" then
+			local clamped = math.floor(math.clamp(settingsTbl.SfxVolume, 0, 1) * 100 + 0.5) / 100
 			if prof.SettingSfxVolume ~= clamped then
 				prof.SettingSfxVolume = clamped
 				changed = true
 			end
 		end
-		if typeof(payload.CameraShake) == "boolean" and prof.SettingCameraShake ~= payload.CameraShake then
-			prof.SettingCameraShake = payload.CameraShake
+		if typeof(settingsTbl.CameraShake) == "boolean" and prof.SettingCameraShake ~= settingsTbl.CameraShake then
+			prof.SettingCameraShake = settingsTbl.CameraShake
 			changed = true
 		end
-		if typeof(payload.LowSpecMode) == "boolean" and prof.SettingLowSpecMode ~= payload.LowSpecMode then
-			prof.SettingLowSpecMode = payload.LowSpecMode
+		if typeof(settingsTbl.LowSpecMode) == "boolean" and prof.SettingLowSpecMode ~= settingsTbl.LowSpecMode then
+			prof.SettingLowSpecMode = settingsTbl.LowSpecMode
 			changed = true
 		end
-		if typeof(payload.Language) == "string" then
-			if (payload.Language == "vi" or payload.Language == "en") and prof.SettingLanguage ~= payload.Language then
-				prof.SettingLanguage = payload.Language
+		if typeof(settingsTbl.Language) == "string" then
+			if (settingsTbl.Language == "vi" or settingsTbl.Language == "en") and prof.SettingLanguage ~= settingsTbl.Language then
+				prof.SettingLanguage = settingsTbl.Language
 				changed = true
 			end
 		end
 		if changed then
-			task.spawn(DataManager.SavePlayer, player)
+			task.spawn(DataManager.SavePlayer, player, false)
 		end
 	end)
 
 	-- Xác thực & đổi Giftcode cộng đồng 100% trên Server (lưu RedeemedCodes vào DataStore, 1 lần/tài khoản)
-	RemotesInit.GetEvent("RedeemGiftcodeRequest").OnServerEvent:Connect(function(player: Player, rawCode: any)
+	RemotesInit.GetEvent("RedeemGiftcodeRequest").OnServerEvent:Connect(function(player: Player, rawCode: unknown)
 		local resultRemote = RemotesInit.GetEvent("RedeemGiftcodeResult")
 		local now = os.clock()
 		if lastGiftcodeClock[player] and (now - lastGiftcodeClock[player]) < 1.0 then
@@ -6391,7 +6635,7 @@ function MonetizationService.Init()
 		end
 
 		local prof = DataManager.GetProfile(player)
-		if not prof then
+		if not prof or not DataManager.IsReady(player) then
 			resultRemote:FireClient(player, false, { Key = "GiftProfileLoading", Args = {} })
 			return
 		end
@@ -6422,7 +6666,7 @@ function MonetizationService.Init()
 	end)
 
 	-- Mua nâng cấp F2P bằng Lương Đêm (NightPay)
-	RemotesInit.GetEvent("BuyStaffUpgradeRequest").OnServerEvent:Connect(function(player: Player, upgradeId: any)
+	RemotesInit.GetEvent("BuyStaffUpgradeRequest").OnServerEvent:Connect(function(player: Player, upgradeId: unknown)
 		local now = os.clock()
 		if lastUpgradeClock[player] and (now - lastUpgradeClock[player]) < 0.8 then
 			return
@@ -6438,7 +6682,7 @@ function MonetizationService.Init()
 		end
 		local upg = GameConfig.STAFF_UPGRADES[upgradeId]
 		local prof = DataManager.GetProfile(player)
-		if not upg or not prof then
+		if not upg or not prof or not DataManager.IsReady(player) then
 			return
 		end
 
@@ -6482,7 +6726,7 @@ function MonetizationService.Init()
 		)
 	end)
 
-	RemotesInit.GetEvent("ShopPurchaseRequest").OnServerEvent:Connect(function(player: Player, kind: any, key: any)
+	RemotesInit.GetEvent("ShopPurchaseRequest").OnServerEvent:Connect(function(player: Player, kind: unknown, key: unknown)
 		local now = os.clock()
 		if lastShopClock[player] and (now - lastShopClock[player]) < 1.0 then
 			return
@@ -6500,7 +6744,7 @@ function MonetizationService.Init()
 		end
 
 		local prof = DataManager.GetProfile(player)
-		if not prof then
+		if not prof or not DataManager.IsReady(player) then
 			return
 		end
 		local studioFree = MonetizationConfig.DEV_FREE_TEST_IN_STUDIO and RunService:IsStudio()
@@ -6583,8 +6827,14 @@ function MonetizationService.Init()
 
 	MarketplaceService.ProcessReceipt = function(receipt)
 		local buyer = Players:GetPlayerByUserId(receipt.PlayerId)
+		if buyer and DataManager.IsLoading(buyer) then
+			local waitDeadline = os.clock() + 5.0
+			while DataManager.IsLoading(buyer) and buyer.Parent == Players and os.clock() < waitDeadline do
+				task.wait(0.1)
+			end
+		end
 		local prof = if buyer then DataManager.GetProfile(buyer) else nil
-		if not buyer or not prof then
+		if not buyer or buyer.Parent ~= Players or not prof or not DataManager.IsReady(buyer) then
 			return Enum.ProductPurchaseDecision.NotProcessedYet
 		end
 
@@ -6781,7 +7031,8 @@ local function launchShiftGroup(door: QueueDoorState)
 			local ok, err = pcall(function()
 				local accessCode = TeleportService:ReserveServer(shiftPlaceId)
 				local options = Instance.new("TeleportOptions")
-				options.ReservedServerAccessCode = accessCode
+				local mutableOptions = (options :: unknown) :: { ReservedServerAccessCode: string }
+				mutableOptions.ReservedServerAccessCode = accessCode
 				TeleportService:TeleportAsync(shiftPlaceId, validGroup, options)
 			end)
 
@@ -7155,9 +7406,12 @@ local function inspectHoldingArrival(player: Player)
 		return
 	end
 	local td = joinData.TeleportData
-	if type(td) == "table" and td.IsSoftShutdownHolding == true then
-		isHoldingServer = true
-		task.spawn(returnPlayerToFreshServer, player)
+	if type(td) == "table" then
+		local tdMap = (td :: unknown) :: { [string]: unknown }
+		if tdMap.IsSoftShutdownHolding == true then
+			isHoldingServer = true
+			task.spawn(returnPlayerToFreshServer, player)
+		end
 	end
 end
 
@@ -7190,7 +7444,8 @@ function SoftShutdownManager.Init()
 		local ok, err = pcall(function()
 			local accessCode = TeleportService:ReserveServer(game.PlaceId)
 			local options = Instance.new("TeleportOptions")
-			options.ReservedServerAccessCode = accessCode
+			local mutableOptions = (options :: unknown) :: { ReservedServerAccessCode: string }
+			mutableOptions.ReservedServerAccessCode = accessCode
 			options:SetTeleportData({ IsSoftShutdownHolding = true })
 			TeleportService:TeleportAsync(game.PlaceId, list, options)
 		end)
@@ -7224,8 +7479,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local RemotesInit = require(Shared:WaitForChild("RemotesInit"))
 
-local ServerFolder = script.Parent :: Instance
-local DataManager = require(ServerFolder:WaitForChild("DataManager"))
+local DataManager = require(script.Parent:WaitForChild("DataManager"))
 
 local StaffHealthManager = {}
 
@@ -7560,7 +7814,20 @@ local GameConfig = require(Shared:WaitForChild("GameConfig"))
 
 local StoreBuilder = {}
 
-local function makePart(props: { [string]: any }): Part
+type PartProps = {
+	Name: string?,
+	Anchored: boolean?,
+	CanCollide: boolean?,
+	Material: Enum.Material?,
+	Color: Color3?,
+	Size: Vector3?,
+	CFrame: CFrame?,
+	Position: Vector3?,
+	Transparency: number?,
+	Parent: Instance?,
+}
+
+local function makePart(props: PartProps): Part
 	local p = Instance.new("Part")
 	p.Anchored = if props.Anchored ~= nil then props.Anchored else true
 	p.CanCollide = if props.CanCollide ~= nil then props.CanCollide else true
@@ -9571,10 +9838,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local RemotesInit = require(Shared:WaitForChild("RemotesInit"))
 
-local ServerFolder = script.Parent :: Instance
-local AnomalyManager = require(ServerFolder:WaitForChild("AnomalyManager"))
-local BlackoutHuntDirector = require(ServerFolder:WaitForChild("BlackoutHuntDirector"))
-local DataManager = require(ServerFolder:WaitForChild("DataManager"))
+local AnomalyManager = require(script.Parent:WaitForChild("AnomalyManager"))
+local BlackoutHuntDirector = require(script.Parent:WaitForChild("BlackoutHuntDirector"))
+local DataManager = require(script.Parent:WaitForChild("DataManager"))
 
 local StudioQAService = {}
 
@@ -9600,7 +9866,7 @@ function StudioQAService.Init(hooks: QAHooks)
 	end
 	initialized = true
 
-	RemotesInit.GetEvent("StudioQACommandRequest").OnServerEvent:Connect(function(player: Player, rawCmd: any, rawArg: any)
+	RemotesInit.GetEvent("StudioQACommandRequest").OnServerEvent:Connect(function(player: Player, rawCmd: unknown, rawArg: unknown)
 		if not RunService:IsStudio() or typeof(rawCmd) ~= "string" then
 			return
 		end
@@ -9682,10 +9948,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local RemotesInit = require(Shared:WaitForChild("RemotesInit"))
 
-local ServerFolder = script.Parent :: Instance
-local AnalyticsTracker = require(ServerFolder:WaitForChild("AnalyticsTracker"))
-local DailyRetentionManager = require(ServerFolder:WaitForChild("DailyRetentionManager"))
-local DataManager = require(ServerFolder:WaitForChild("DataManager"))
+local AnalyticsTracker = require(script.Parent:WaitForChild("AnalyticsTracker"))
+local DailyRetentionManager = require(script.Parent:WaitForChild("DailyRetentionManager"))
+local DataManager = require(script.Parent:WaitForChild("DataManager"))
 
 local TaskManager = {}
 
@@ -10045,11 +10310,14 @@ local function applyStoreAudioScale()
 end
 
 local function applyLowSpecDescendant(desc: Instance, lowSpec: boolean)
-	if
-		(desc:IsA("PointLight") and (desc.Name == "DecorLight" or desc.Name == "LeaderboardDecorLight"))
-		or (desc:IsA("ParticleEmitter") and desc.Name == "NightRainParticles")
-	then
-		(desc :: any).Enabled = not lowSpec
+	if desc:IsA("PointLight") then
+		if desc.Name == "DecorLight" or desc.Name == "LeaderboardDecorLight" then
+			desc.Enabled = not lowSpec
+		end
+	elseif desc:IsA("ParticleEmitter") then
+		if desc.Name == "NightRainParticles" then
+			desc.Enabled = not lowSpec
+		end
 	end
 end
 
@@ -10141,11 +10409,11 @@ local function rollNextFlickerDelay(): number
 	return minInt + math.random() * (maxInt - minInt)
 end
 
-RemotesInit.GetEvent("PlayerPerksSync").OnClientEvent:Connect(function(perks: { [string]: any })
+RemotesInit.GetEvent("PlayerPerksSync").OnClientEvent:Connect(function(perks: { [string]: unknown })
 	ownsEMF = perks.HasEMF == true
 end)
 
-RemotesInit.GetEvent("ShiftStateUpdate").OnClientEvent:Connect(function(snap: { [string]: any })
+RemotesInit.GetEvent("ShiftStateUpdate").OnClientEvent:Connect(function(snap: { [string]: unknown })
 	if typeof(snap.StalkerDistance) == "number" then
 		currentStalkerDist = snap.StalkerDistance
 	else
@@ -10927,15 +11195,17 @@ giftcodeInput.FocusLost:Connect(function(enterPressed: boolean)
 	end
 end)
 
-RemotesInit.GetEvent("RedeemGiftcodeResult").OnClientEvent:Connect(function(isOk: any, msg: any)
+RemotesInit.GetEvent("RedeemGiftcodeResult").OnClientEvent:Connect(function(isOk: unknown, msg: unknown)
 	local okFlag = isOk == true
 	local renderedMsg = ""
-	if typeof(msg) == "table" and typeof(msg.Key) == "string" then
-		renderedMsg = LocaleConfig.FormatBanner(
-			currentLang,
-			msg.Key,
-			if typeof(msg.Args) == "table" then msg.Args else nil
-		)
+	if typeof(msg) == "table" then
+		local msgTbl = msg :: { [string]: unknown }
+		if typeof(msgTbl.Key) == "string" then
+			local msgArgs: { unknown }? = if typeof(msgTbl.Args) == "table" then (msgTbl.Args :: { unknown }) else nil
+			renderedMsg = LocaleConfig.FormatBanner(currentLang, msgTbl.Key, msgArgs)
+		else
+			renderedMsg = tostring(msg or "")
+		end
 	else
 		renderedMsg = tostring(msg or "")
 	end
@@ -10963,7 +11233,9 @@ local function addShopItem(text: string, bg: Color3, callback: () -> ()): TextBu
 	itemBtn.ZIndex = 11
 	itemBtn.Parent = modalScroll
 	roundCorner(itemBtn, 8)
-	itemBtn.Activated:Connect(callback)
+	itemBtn.Activated:Connect(function()
+		callback()
+	end)
 	return itemBtn
 end
 
@@ -11212,11 +11484,16 @@ local function clearSummaryRows()
 	end
 end
 
-RemotesInit.GetEvent("ShiftSummaryUpdate").OnClientEvent:Connect(function(payload: any)
+RemotesInit.GetEvent("ShiftSummaryUpdate").OnClientEvent:Connect(function(rawPayload: unknown)
 	summarySeq += 1
 	local curSeq = summarySeq
 
-	if typeof(payload) ~= "table" or payload.Visible ~= true then
+	if typeof(rawPayload) ~= "table" then
+		summaryCard.Visible = false
+		return
+	end
+	local payload = rawPayload :: { [string]: unknown }
+	if payload.Visible ~= true then
 		summaryCard.Visible = false
 		return
 	end
@@ -11257,8 +11534,9 @@ RemotesInit.GetEvent("ShiftSummaryUpdate").OnClientEvent:Connect(function(payloa
 
 	clearSummaryRows()
 	if typeof(payload.Entries) == "table" then
-		for idx, item in ipairs(payload.Entries) do
-			if typeof(item) == "table" then
+		for idx, rawItem in ipairs(payload.Entries :: { unknown }) do
+			if typeof(rawItem) == "table" then
+				local item = rawItem :: { [string]: unknown }
 				local row = Instance.new("Frame")
 				row.Name = "StaffRow_" .. tostring(idx)
 				row.LayoutOrder = idx
@@ -11905,7 +12183,9 @@ if RunService:IsStudio() and btnStudioQA then
 		b.ZIndex = 11
 		b.Parent = qaModal
 		roundCorner(b, 7)
-		b.Activated:Connect(cb)
+		b.Activated:Connect(function()
+			cb()
+		end)
 	end
 
 	makeQaBtn(0.0, 86, 0.25, "◀ TRƯỚC", Color3.fromRGB(58, 72, 92), function()
@@ -12895,8 +13175,8 @@ local latestDiscoveredCount = 0
 local latestTotalAnoms = #GameConfig.ANOMALIES
 local latestHasPendingDaily = false
 local latestVoteSelected = "Normal"
-local latestProgressionData: { [string]: any }? = nil
-local renderProgressionFn: (({ [string]: any }) -> ())? = nil
+local latestProgressionData: { [string]: unknown }? = nil
+local renderProgressionFn: (({ [string]: unknown }) -> ())? = nil
 local ownedSkinsSet: { [string]: boolean } = { ClassicWarm = true }
 local equippedSkinId = "ClassicWarm"
 local latestCareerStats = {
@@ -13090,13 +13370,13 @@ end)
 applyLanguageUI()
 
 local hasLoadedSavedSettings = false
-RemotesInit.GetEvent("PlayerPerksSync").OnClientEvent:Connect(function(perks: { [string]: any })
+RemotesInit.GetEvent("PlayerPerksSync").OnClientEvent:Connect(function(perks: { [string]: unknown })
 	ownsEMF = perks.HasEMF == true
 	latestSabotageCharges = tonumber(perks.SabotageCharges) or 0
 	btnSabotage.Text = string.format(L("BtnSabotage"), latestSabotageCharges)
 	if not hasLoadedSavedSettings and typeof(perks.Settings) == "table" then
 		hasLoadedSavedSettings = true
-		local s = perks.Settings
+		local s = perks.Settings :: { [string]: unknown }
 		if typeof(s.SfxVolume) == "number" then
 			sfxVolumeVal = math.clamp(s.SfxVolume, 0, 1)
 			localPlayer:SetAttribute("SfxVolumeScale", sfxVolumeVal)
@@ -13116,7 +13396,7 @@ RemotesInit.GetEvent("PlayerPerksSync").OnClientEvent:Connect(function(perks: { 
 	if typeof(perks.OwnedFlashlightSkins) == "table" then
 		table.clear(ownedSkinsSet)
 		ownedSkinsSet["ClassicWarm"] = true
-		for skinId, owned in pairs(perks.OwnedFlashlightSkins) do
+		for skinId, owned in pairs(perks.OwnedFlashlightSkins :: { [unknown]: unknown }) do
 			if typeof(skinId) == "string" and owned == true then
 				ownedSkinsSet[skinId] = true
 			end
@@ -13154,11 +13434,11 @@ RemotesInit.GetEvent("PlayerPerksSync").OnClientEvent:Connect(function(perks: { 
 	refreshShopButtonsLocalization()
 end)
 
-local function renderProgressionData(data: { [string]: any })
+local function renderProgressionData(data: { [string]: unknown })
 	-- 1. Cập nhật Sổ Tay Dị Thường 0/40
 	local discoveredSet: { [string]: boolean } = {}
 	if typeof(data.DiscoveredIds) == "table" then
-		for _, aId in ipairs(data.DiscoveredIds) do
+		for _, aId in ipairs(data.DiscoveredIds :: { unknown }) do
 			if typeof(aId) == "string" then
 				discoveredSet[aId] = true
 			end
@@ -13171,7 +13451,9 @@ local function renderProgressionData(data: { [string]: any })
 	btnIndex.Text = string.format(L("BtnIndexFmt"), foundCount, totalAnoms)
 	indexHeader.Text = string.format(L("IndexHeaderFmt"), foundCount, totalAnoms)
 
-	local mDone = if typeof(data.ClaimedMilestones) == "table" then data.ClaimedMilestones else {}
+	local mDone: { [string]: unknown } = if typeof(data.ClaimedMilestones) == "table"
+		then (data.ClaimedMilestones :: { [string]: unknown })
+		else {}
 	local m10 = if mDone["10"] == true then "✓10" else "10"
 	local m25 = if mDone["25"] == true then "✓25" else "25"
 	local m40 = if mDone["40"] == true then "✓40" else "40"
@@ -13220,34 +13502,37 @@ local function renderProgressionData(data: { [string]: any })
 
 	local hasPendingReward = canClaimLogin
 	if typeof(data.DailyQuests) == "table" then
-		for _, qItem in ipairs(data.DailyQuests) do
-			if typeof(qItem) == "table" and typeof(qItem.Id) == "string" then
-				local rowUI = questRowsUI[qItem.Id]
-				if rowUI then
-					local prog = tonumber(qItem.Progress) or 0
-					local target = math.max(1, tonumber(qItem.Target) or 1)
-					local claimed = qItem.Claimed == true
-					local title = if currentLang == "en"
-						then tostring(qItem.TitleEN or qItem.Title or "")
-						else tostring(qItem.Title or "")
-					local rewText = if currentLang == "en"
-						then tostring(qItem.RewardTextEN or qItem.RewardText or "")
-						else tostring(qItem.RewardText or "")
-					rowUI.InfoLabel.Text = string.format(L("DailyQuestRewardFmt"), title, prog, target, rewText)
+		for _, rawQ in ipairs(data.DailyQuests :: { unknown }) do
+			if typeof(rawQ) == "table" then
+				local qItem = rawQ :: { [string]: unknown }
+				if typeof(qItem.Id) == "string" then
+					local rowUI = questRowsUI[qItem.Id]
+					if rowUI then
+						local prog = tonumber(qItem.Progress) or 0
+						local target = math.max(1, tonumber(qItem.Target) or 1)
+						local claimed = qItem.Claimed == true
+						local title = if currentLang == "en"
+							then tostring(qItem.TitleEN or qItem.Title or "")
+							else tostring(qItem.Title or "")
+						local rewText = if currentLang == "en"
+							then tostring(qItem.RewardTextEN or qItem.RewardText or "")
+							else tostring(qItem.RewardText or "")
+						rowUI.InfoLabel.Text = string.format(L("DailyQuestRewardFmt"), title, prog, target, rewText)
 
-					if claimed then
-						rowUI.ClaimBtn.Text = L("DailyQuestClaimed")
-						rowUI.ClaimBtn.BackgroundColor3 = Color3.fromRGB(46, 68, 58)
-						rowUI.ClaimBtn.TextColor3 = Color3.fromRGB(145, 235, 180)
-					elseif prog >= target then
-						hasPendingReward = true
-						rowUI.ClaimBtn.Text = L("DailyQuestClaimNow")
-						rowUI.ClaimBtn.BackgroundColor3 = Color3.fromRGB(42, 165, 95)
-						rowUI.ClaimBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-					else
-						rowUI.ClaimBtn.Text = string.format("%d / %d", prog, target)
-						rowUI.ClaimBtn.BackgroundColor3 = Color3.fromRGB(56, 64, 78)
-						rowUI.ClaimBtn.TextColor3 = Color3.fromRGB(210, 220, 235)
+						if claimed then
+							rowUI.ClaimBtn.Text = L("DailyQuestClaimed")
+							rowUI.ClaimBtn.BackgroundColor3 = Color3.fromRGB(46, 68, 58)
+							rowUI.ClaimBtn.TextColor3 = Color3.fromRGB(145, 235, 180)
+						elseif prog >= target then
+							hasPendingReward = true
+							rowUI.ClaimBtn.Text = L("DailyQuestClaimNow")
+							rowUI.ClaimBtn.BackgroundColor3 = Color3.fromRGB(42, 165, 95)
+							rowUI.ClaimBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+						else
+							rowUI.ClaimBtn.Text = string.format("%d / %d", prog, target)
+							rowUI.ClaimBtn.BackgroundColor3 = Color3.fromRGB(56, 64, 78)
+							rowUI.ClaimBtn.TextColor3 = Color3.fromRGB(210, 220, 235)
+						end
 					end
 				end
 			end
@@ -13265,24 +13550,26 @@ local function renderProgressionData(data: { [string]: any })
 
 	-- 2b. Cập nhật Hồ Sơ Kỷ Lục Cá Nhân (Win Streak, MVP, Cứu đội, Tổng KPI)
 	if typeof(data.Stats) == "table" then
-		latestCareerStats.ShiftsSurvived = tonumber(data.Stats.ShiftsSurvived) or 0
-		latestCareerStats.FlawlessShifts = tonumber(data.Stats.FlawlessShifts) or 0
-		latestCareerStats.CurrentStreak = tonumber(data.Stats.CurrentStreak) or 0
-		latestCareerStats.BestStreak = tonumber(data.Stats.BestStreak) or 0
-		latestCareerStats.AnomaliesCleared = tonumber(data.Stats.AnomaliesCleared) or 0
-		latestCareerStats.TasksCompleted = tonumber(data.Stats.TasksCompleted) or 0
-		latestCareerStats.TeammatesRevived = tonumber(data.Stats.TeammatesRevived) or 0
-		latestCareerStats.MvpCount = tonumber(data.Stats.MvpCount) or 0
+		local statsTbl = data.Stats :: { [string]: unknown }
+		latestCareerStats.ShiftsSurvived = tonumber(statsTbl.ShiftsSurvived) or 0
+		latestCareerStats.FlawlessShifts = tonumber(statsTbl.FlawlessShifts) or 0
+		latestCareerStats.CurrentStreak = tonumber(statsTbl.CurrentStreak) or 0
+		latestCareerStats.BestStreak = tonumber(statsTbl.BestStreak) or 0
+		latestCareerStats.AnomaliesCleared = tonumber(statsTbl.AnomaliesCleared) or 0
+		latestCareerStats.TasksCompleted = tonumber(statsTbl.TasksCompleted) or 0
+		latestCareerStats.TeammatesRevived = tonumber(statsTbl.TeammatesRevived) or 0
+		latestCareerStats.MvpCount = tonumber(statsTbl.MvpCount) or 0
 		refreshCareerStatsBar()
 	end
 
 	-- 3. Cập nhật Bỏ Phiếu Độ Khó (Ca Thường / Ca Tăng Ca Nightmare)
 	if typeof(data.DifficultyVotes) == "table" then
-		local vNorm = tonumber(data.DifficultyVotes.Normal) or 0
-		local vNight = tonumber(data.DifficultyVotes.Nightmare) or 0
-		local selected = tostring(data.DifficultyVotes.SelectedMode or "Normal")
+		local votesTbl = data.DifficultyVotes :: { [string]: unknown }
+		local vNorm = tonumber(votesTbl.Normal) or 0
+		local vNight = tonumber(votesTbl.Nightmare) or 0
+		local selected = tostring(votesTbl.SelectedMode or "Normal")
 		latestVoteSelected = selected
-		local myVote = data.DifficultyVotes.MyVote
+		local myVote = votesTbl.MyVote
 		voteStatusLabel.Text = string.format(
 			L("VoteStatusFmt"),
 			vNorm,
@@ -13305,15 +13592,16 @@ end
 
 renderProgressionFn = renderProgressionData
 
-RemotesInit.GetEvent("ProgressionSync").OnClientEvent:Connect(function(data: any)
-	if typeof(data) ~= "table" then
+RemotesInit.GetEvent("ProgressionSync").OnClientEvent:Connect(function(rawData: unknown)
+	if typeof(rawData) ~= "table" then
 		return
 	end
+	local data = rawData :: { [string]: unknown }
 	latestProgressionData = data
 	renderProgressionData(data)
 end)
 
-RemotesInit.GetEvent("ShiftStateUpdate").OnClientEvent:Connect(function(snap: { [string]: any })
+RemotesInit.GetEvent("ShiftStateUpdate").OnClientEvent:Connect(function(snap: { [string]: unknown })
 	local rawClockText = tostring(snap.ClockText or "00:00 AM")
 	local clockText = rawClockText
 	if rawClockText == "NGHỈ GIỮA CA" then
@@ -13453,32 +13741,38 @@ RemotesInit.GetEvent("ShiftStateUpdate").OnClientEvent:Connect(function(snap: { 
 	end
 end)
 
-RemotesInit.GetEvent("ShiftAlertBanner").OnClientEvent:Connect(function(msg: any, color: Color3?)
+RemotesInit.GetEvent("ShiftAlertBanner").OnClientEvent:Connect(function(msg: unknown, color: Color3?)
 	alertSeq += 1
 	local cur = alertSeq
 	local renderedText = ""
-	if typeof(msg) == "table" and typeof(msg.Key) == "string" then
-		renderedText = LocaleConfig.FormatBanner(currentLang, msg.Key, if typeof(msg.Args) == "table" then msg.Args else nil)
-		if msg.Key == "AnomalyCleared" or msg.Key == "AnomalyMilestone" then
-			hudFlashColor = Color3.fromRGB(95, 248, 165)
-			hudFlashEndClock = os.clock() + 0.55
-		elseif msg.Key == "FalseReportWarn" or msg.Key == "FalseReportPenalty" then
-			hudFlashColor = Color3.fromRGB(255, 95, 75)
-			hudFlashEndClock = os.clock() + 0.55
-		elseif msg.Key == "TeamPing" and typeof(msg.Args) == "table" then
-			local zoneArg = tostring(msg.Args[3] or "")
-			if string.sub(zoneArg, 1, 6) == "@zone:" then
-				local zId = string.sub(zoneArg, 7)
-				local zSpec = GameConfig.ZONES[zId]
-				if zSpec then
-					local pu = math.clamp((zSpec.Center.X + 30) / 60, 0.08, 0.92)
-					local pv = math.clamp((zSpec.Center.Z + 32) / 60, 0.08, 0.92)
-					minimapPingPulse.Position = UDim2.fromScale(pu, pv)
-					minimapPingPulse.BackgroundColor3 = color or Color3.fromRGB(255, 195, 70)
-					minimapPingStroke.Color = color or Color3.fromRGB(255, 225, 105)
-					minimapPingEndClock = os.clock() + 4.5
+	if typeof(msg) == "table" then
+		local msgTbl = msg :: { [string]: unknown }
+		if typeof(msgTbl.Key) == "string" then
+			local msgArgs: { unknown }? = if typeof(msgTbl.Args) == "table" then (msgTbl.Args :: { unknown }) else nil
+			renderedText = LocaleConfig.FormatBanner(currentLang, msgTbl.Key, msgArgs)
+			if msgTbl.Key == "AnomalyCleared" or msgTbl.Key == "AnomalyMilestone" then
+				hudFlashColor = Color3.fromRGB(95, 248, 165)
+				hudFlashEndClock = os.clock() + 0.55
+			elseif msgTbl.Key == "FalseReportWarn" or msgTbl.Key == "FalseReportPenalty" then
+				hudFlashColor = Color3.fromRGB(255, 95, 75)
+				hudFlashEndClock = os.clock() + 0.55
+			elseif msgTbl.Key == "TeamPing" and msgArgs then
+				local zoneArg = tostring(msgArgs[3] or "")
+				if string.sub(zoneArg, 1, 6) == "@zone:" then
+					local zId = string.sub(zoneArg, 7)
+					local zSpec = GameConfig.ZONES[zId]
+					if zSpec then
+						local pu = math.clamp((zSpec.Center.X + 30) / 60, 0.08, 0.92)
+						local pv = math.clamp((zSpec.Center.Z + 32) / 60, 0.08, 0.92)
+						minimapPingPulse.Position = UDim2.fromScale(pu, pv)
+						minimapPingPulse.BackgroundColor3 = color or Color3.fromRGB(255, 195, 70)
+						minimapPingStroke.Color = color or Color3.fromRGB(255, 225, 105)
+						minimapPingEndClock = os.clock() + 4.5
+					end
 				end
 			end
+		else
+			renderedText = tostring(msg or "")
 		end
 	else
 		renderedText = tostring(msg or "")

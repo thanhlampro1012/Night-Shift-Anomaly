@@ -448,7 +448,7 @@ local BANNER_TEMPLATES: { [string]: { [string]: string } } = {
 	},
 }
 
-local function resolveLocalizedArg(lang: LanguageCode, value: any): any
+local function resolveLocalizedArg(lang: LanguageCode, value: unknown): unknown
 	if type(value) ~= "string" then
 		return value
 	end
@@ -592,14 +592,14 @@ function LocaleConfig.MutatorTitle(lang: LanguageCode, mutatorId: string): strin
 	return ""
 end
 
-function LocaleConfig.FormatBanner(lang: LanguageCode, key: string, args: { any }?): string
+function LocaleConfig.FormatBanner(lang: LanguageCode, key: string, args: { unknown }?): string
 	local tbl = BANNER_TEMPLATES[lang] or BANNER_TEMPLATES.vi
 	local tmpl = tbl[key] or BANNER_TEMPLATES.vi[key]
 	if not tmpl then
 		return key
 	end
 	if args and #args > 0 then
-		local resolved: { any } = {}
+		local resolved: { unknown } = {}
 		for i, v in ipairs(args) do
 			resolved[i] = resolveLocalizedArg(lang, v)
 		end

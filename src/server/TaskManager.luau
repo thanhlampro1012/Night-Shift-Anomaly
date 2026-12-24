@@ -7,10 +7,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local RemotesInit = require(Shared:WaitForChild("RemotesInit"))
 
-local ServerFolder = script.Parent :: Instance
-local AnalyticsTracker = require(ServerFolder:WaitForChild("AnalyticsTracker"))
-local DailyRetentionManager = require(ServerFolder:WaitForChild("DailyRetentionManager"))
-local DataManager = require(ServerFolder:WaitForChild("DataManager"))
+local AnalyticsTracker = require(script.Parent:WaitForChild("AnalyticsTracker"))
+local DailyRetentionManager = require(script.Parent:WaitForChild("DailyRetentionManager"))
+local DataManager = require(script.Parent:WaitForChild("DataManager"))
 
 local TaskManager = {}
 

@@ -135,7 +135,8 @@ local function launchShiftGroup(door: QueueDoorState)
 			local ok, err = pcall(function()
 				local accessCode = TeleportService:ReserveServer(shiftPlaceId)
 				local options = Instance.new("TeleportOptions")
-				options.ReservedServerAccessCode = accessCode
+				local mutableOptions = (options :: unknown) :: { ReservedServerAccessCode: string }
+				mutableOptions.ReservedServerAccessCode = accessCode
 				TeleportService:TeleportAsync(shiftPlaceId, validGroup, options)
 			end)
 

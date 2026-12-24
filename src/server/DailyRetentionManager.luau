@@ -8,9 +8,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local RemotesInit = require(Shared:WaitForChild("RemotesInit"))
 
-local ServerFolder = script.Parent :: Instance
-local DataManager = require(ServerFolder:WaitForChild("DataManager"))
-local MonetizationService = require(ServerFolder:WaitForChild("MonetizationService"))
+local DataManager = require(script.Parent:WaitForChild("DataManager"))
+local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
 
 local DailyRetentionManager = {}
 
@@ -172,7 +171,7 @@ function DailyRetentionManager.Init()
 		end
 
 		local prof = DataManager.EnsureDailyQuestDay(player)
-		if not prof then
+		if not prof or not DataManager.IsReady(player) then
 			return
 		end
 
@@ -204,7 +203,7 @@ function DailyRetentionManager.Init()
 
 		MonetizationService.SyncPerksToClient(player)
 		DailyRetentionManager.SyncProgressionToClient(player, nil)
-		task.spawn(DataManager.SavePlayer, player)
+		task.spawn(DataManager.SavePlayer, player, false)
 
 		RemotesInit.GetEvent("ShiftAlertBanner"):FireClient(
 			player,
@@ -213,7 +212,7 @@ function DailyRetentionManager.Init()
 		)
 	end)
 
-	RemotesInit.GetEvent("ClaimDailyQuestRequest").OnServerEvent:Connect(function(player: Player, rawQuestId: any)
+	RemotesInit.GetEvent("ClaimDailyQuestRequest").OnServerEvent:Connect(function(player: Player, rawQuestId: unknown)
 		local now = os.clock()
 		if lastQuestClaimClock[player] and (now - lastQuestClaimClock[player]) < 1.0 then
 			return
@@ -228,7 +227,7 @@ function DailyRetentionManager.Init()
 		end
 
 		local prof = DataManager.EnsureDailyQuestDay(player)
-		if not prof then
+		if not prof or not DataManager.IsReady(player) then
 			return
 		end
 
@@ -266,7 +265,7 @@ function DailyRetentionManager.Init()
 
 		MonetizationService.SyncPerksToClient(player)
 		DailyRetentionManager.SyncProgressionToClient(player, nil)
-		task.spawn(DataManager.SavePlayer, player)
+		task.spawn(DataManager.SavePlayer, player, false)
 
 		RemotesInit.GetEvent("ShiftAlertBanner"):FireClient(
 			player,

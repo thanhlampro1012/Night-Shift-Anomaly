@@ -9,10 +9,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local RemotesInit = require(Shared:WaitForChild("RemotesInit"))
 
-local ServerFolder = script.Parent :: Instance
-local AnomalyManager = require(ServerFolder:WaitForChild("AnomalyManager"))
-local BlackoutHuntDirector = require(ServerFolder:WaitForChild("BlackoutHuntDirector"))
-local DataManager = require(ServerFolder:WaitForChild("DataManager"))
+local AnomalyManager = require(script.Parent:WaitForChild("AnomalyManager"))
+local BlackoutHuntDirector = require(script.Parent:WaitForChild("BlackoutHuntDirector"))
+local DataManager = require(script.Parent:WaitForChild("DataManager"))
 
 local StudioQAService = {}
 
@@ -38,7 +37,7 @@ function StudioQAService.Init(hooks: QAHooks)
 	end
 	initialized = true
 
-	RemotesInit.GetEvent("StudioQACommandRequest").OnServerEvent:Connect(function(player: Player, rawCmd: any, rawArg: any)
+	RemotesInit.GetEvent("StudioQACommandRequest").OnServerEvent:Connect(function(player: Player, rawCmd: unknown, rawArg: unknown)
 		if not RunService:IsStudio() or typeof(rawCmd) ~= "string" then
 			return
 		end

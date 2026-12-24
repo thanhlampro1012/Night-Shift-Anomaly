@@ -184,11 +184,14 @@ local function applyStoreAudioScale()
 end
 
 local function applyLowSpecDescendant(desc: Instance, lowSpec: boolean)
-	if
-		(desc:IsA("PointLight") and (desc.Name == "DecorLight" or desc.Name == "LeaderboardDecorLight"))
-		or (desc:IsA("ParticleEmitter") and desc.Name == "NightRainParticles")
-	then
-		(desc :: any).Enabled = not lowSpec
+	if desc:IsA("PointLight") then
+		if desc.Name == "DecorLight" or desc.Name == "LeaderboardDecorLight" then
+			desc.Enabled = not lowSpec
+		end
+	elseif desc:IsA("ParticleEmitter") then
+		if desc.Name == "NightRainParticles" then
+			desc.Enabled = not lowSpec
+		end
 	end
 end
 
@@ -280,11 +283,11 @@ local function rollNextFlickerDelay(): number
 	return minInt + math.random() * (maxInt - minInt)
 end
 
-RemotesInit.GetEvent("PlayerPerksSync").OnClientEvent:Connect(function(perks: { [string]: any })
+RemotesInit.GetEvent("PlayerPerksSync").OnClientEvent:Connect(function(perks: { [string]: unknown })
 	ownsEMF = perks.HasEMF == true
 end)
 
-RemotesInit.GetEvent("ShiftStateUpdate").OnClientEvent:Connect(function(snap: { [string]: any })
+RemotesInit.GetEvent("ShiftStateUpdate").OnClientEvent:Connect(function(snap: { [string]: unknown })
 	if typeof(snap.StalkerDistance) == "number" then
 		currentStalkerDist = snap.StalkerDistance
 	else

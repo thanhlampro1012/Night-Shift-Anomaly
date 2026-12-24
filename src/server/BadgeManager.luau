@@ -50,7 +50,7 @@ function BadgeManager.Award(player: Player, badgeKey: string)
 			return
 		end
 		local okAward, err = pcall(function()
-			BadgeService:AwardBadge(userId, badgeId)
+			BadgeService:AwardBadgeAsync(userId, badgeId)
 		end)
 		if not okAward then
 			warn("[BadgeManager] Khong the trao huy hieu " .. badgeKey .. ": " .. tostring(err))

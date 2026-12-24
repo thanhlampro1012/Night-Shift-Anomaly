@@ -505,6 +505,15 @@ GameConfig.STALKER = {
 	AttackCooldown = 1.2,
 }
 
+export type DifficultyModeSpec = {
+	Id: string,
+	DisplayName: string,
+	DisplayNameEN: string,
+	PayMultiplier: number,
+	AnomalyIntervalDelta: number,
+	MidShiftScareChance: number,
+}
+
 GameConfig.DIFFICULTY_MODES = {
 	Normal = {
 		Id = "Normal",
@@ -522,7 +531,7 @@ GameConfig.DIFFICULTY_MODES = {
 		AnomalyIntervalDelta = -3,
 		MidShiftScareChance = 1.0,
 	},
-}
+} :: { [string]: DifficultyModeSpec }
 
 -- 6. Bảng Âm Thanh 3D & Tâm Lý trong Siêu Thị
 GameConfig.SOUNDS = {

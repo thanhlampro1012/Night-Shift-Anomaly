@@ -10,13 +10,12 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local RemotesInit = require(Shared:WaitForChild("RemotesInit"))
 
-local ServerFolder = script.Parent :: Instance
-local AnomalyManager = require(ServerFolder:WaitForChild("AnomalyManager"))
-local StaffHealthManager = require(ServerFolder:WaitForChild("StaffHealthManager"))
+local AnomalyManager = require(script.Parent:WaitForChild("AnomalyManager"))
+local StaffHealthManager = require(script.Parent:WaitForChild("StaffHealthManager"))
 
 local BlackoutHuntDirector = {}
 
-local storeRef: Model = nil :: any
+local storeRef: Model? = nil
 local isBlackout = false
 local blackoutElapsed = 0
 local shiftBlackoutCount = 0
@@ -108,7 +107,7 @@ end
 
 
 local function playStoreSound(soundName: string)
-	local floor = storeRef and storeRef.PrimaryPart
+	local floor = if storeRef then storeRef.PrimaryPart else nil
 	local snd = if floor then floor:FindFirstChild(soundName) :: Sound? else nil
 	if snd then
 		snd:Play()
@@ -129,7 +128,11 @@ local function restoreLampNormalState(lamp: BasePart)
 end
 
 local function setStoreLightingBlackout(blackoutActive: boolean)
-	local ceilingLights = storeRef:FindFirstChild("CeilingLights")
+	local store = storeRef
+	if not store then
+		return
+	end
+	local ceilingLights = store:FindFirstChild("CeilingLights")
 	if ceilingLights then
 		for _, lamp in ipairs(ceilingLights:GetChildren()) do
 			if lamp:IsA("BasePart") then
@@ -150,7 +153,7 @@ local function setStoreLightingBlackout(blackoutActive: boolean)
 	end
 
 	-- Bật dải đèn sàn khẩn cấp dẫn lối về Tủ Sắt & Cầu Dao khi Sập Cầu Dao (ẩn hoàn toàn khi có điện)
-	local structure = storeRef:FindFirstChild("Structure")
+	local structure = store:FindFirstChild("Structure")
 	if structure then
 		for stripIdx = 1, 6 do
 			local strip = structure:FindFirstChild("EmergencyFloorStrip_" .. tostring(stripIdx))
@@ -161,7 +164,7 @@ local function setStoreLightingBlackout(blackoutActive: boolean)
 	end
 
 	-- Tắt tiếng rè đèn huỳnh quang khi Sập Cầu Dao (tạo khoảng lặng rùng rợn) & bật lại khi có điện
-	local floor = storeRef and storeRef.PrimaryPart
+	local floor = store.PrimaryPart
 	local humSnd = if floor then floor:FindFirstChild("FluorescentHum") :: Sound? else nil
 	if humSnd then
 		if blackoutActive then
@@ -176,7 +179,7 @@ local function setStoreLightingBlackout(blackoutActive: boolean)
 		AnomalyManager.ReapplyActiveVisuals()
 	end
 
-	local fuseBox = storeRef:FindFirstChild("FuseBox")
+	local fuseBox = store:FindFirstChild("FuseBox")
 	local fusePrompt = if fuseBox then fuseBox:FindFirstChild("FuseResetPrompt") :: ProximityPrompt? else nil
 	if fusePrompt then
 		fusePrompt.Enabled = blackoutActive
@@ -599,7 +602,8 @@ local function dimCeilingLampTemporarily(lamp: BasePart?, durationSec: number)
 end
 
 function BlackoutHuntDirector.TriggerMidShiftScare(forcedVariant: number?)
-	if isBlackout or not storeRef then
+	local store = storeRef
+	if isBlackout or not store then
 		return
 	end
 
@@ -607,8 +611,8 @@ function BlackoutHuntDirector.TriggerMidShiftScare(forcedVariant: number?)
 		then math.clamp(math.floor(forcedVariant), 1, 3)
 		else math.random(1, 3)
 
-	local ceilingLights = storeRef:FindFirstChild("CeilingLights")
-	local props = storeRef:FindFirstChild("AnomalyProps")
+	local ceilingLights = store:FindFirstChild("CeilingLights")
+	local props = store:FindFirstChild("AnomalyProps")
 
 	-- Kịch bản 2: Đài Radio Quầy Thu Ngân tự bật sóng rè 3D (không biến đổi AnomalyProps để tránh báo cáo nhầm [R])
 	if variant == 2 then
@@ -665,7 +669,7 @@ function BlackoutHuntDirector.TriggerMidShiftScare(forcedVariant: number?)
 		Color3.fromRGB(220, 165, 255)
 	)
 
-	local structure = storeRef:FindFirstChild("Structure")
+	local structure = store:FindFirstChild("Structure")
 	local visitor = if structure then structure:FindFirstChild("MidShiftVisitor") :: BasePart? else nil
 	local visitorEyes = if structure then structure:FindFirstChild("MidShiftVisitorEyes") :: BasePart? else nil
 	if visitor then
