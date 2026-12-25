@@ -1952,6 +1952,7 @@ titleOverlay.Size = UDim2.fromScale(1, 1)
 titleOverlay.BackgroundColor3 = Color3.fromRGB(10, 12, 18)
 titleOverlay.BackgroundTransparency = 0.28
 titleOverlay.BorderSizePixel = 0
+titleOverlay.Active = true
 titleOverlay.ZIndex = 60
 titleOverlay.Parent = gui
 
@@ -1959,7 +1960,7 @@ local titleCard = Instance.new("Frame")
 titleCard.Name = "TitleCard"
 titleCard.AnchorPoint = Vector2.new(0.5, 0.5)
 titleCard.Position = UDim2.fromScale(0.5, 0.5)
-titleCard.Size = UDim2.fromOffset(430, 256)
+titleCard.Size = UDim2.fromOffset(430, 264)
 titleCard.BackgroundColor3 = Color3.fromRGB(16, 19, 24)
 titleCard.BackgroundTransparency = 0.06
 titleCard.ZIndex = 61
@@ -2032,7 +2033,7 @@ roundCorner(btnPlayTitle, 10)
 local btnTitleLang = Instance.new("TextButton")
 btnTitleLang.Name = "TitleLangBtn"
 btnTitleLang.Position = UDim2.new(0.26, 0, 0, 204)
-btnTitleLang.Size = UDim2.new(0.48, 0, 0, 40)
+btnTitleLang.Size = UDim2.new(0.48, 0, 0, 44)
 btnTitleLang.BackgroundColor3 = Color3.fromRGB(42, 82, 118)
 btnTitleLang.Font = Enum.Font.GothamBold
 btnTitleLang.TextSize = 12

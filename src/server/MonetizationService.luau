@@ -215,7 +215,7 @@ function MonetizationService.Init()
 
 		local settingsTbl = payload :: { [string]: unknown }
 		local changed = false
-		if typeof(settingsTbl.SfxVolume) == "number" then
+		if typeof(settingsTbl.SfxVolume) == "number" and settingsTbl.SfxVolume == settingsTbl.SfxVolume and math.abs(settingsTbl.SfxVolume) < math.huge then
 			local clamped = math.floor(math.clamp(settingsTbl.SfxVolume, 0, 1) * 100 + 0.5) / 100
 			if prof.SettingSfxVolume ~= clamped then
 				prof.SettingSfxVolume = clamped
@@ -414,7 +414,12 @@ function MonetizationService.Init()
 					Color3.fromRGB(255, 185, 85)
 				)
 			else
-				MarketplaceService:PromptGamePassPurchase(player, info.Id)
+				local okPrompt, promptErr = pcall(function()
+					MarketplaceService:PromptGamePassPurchase(player, info.Id)
+				end)
+				if not okPrompt then
+					warn("[MonetizationService] PromptGamePassPurchase failed:", promptErr)
+				end
 			end
 		elseif kind == "Product" then
 			local info = MonetizationConfig.PRODUCTS[key]
@@ -448,7 +453,12 @@ function MonetizationService.Init()
 					Color3.fromRGB(255, 185, 85)
 				)
 			else
-				MarketplaceService:PromptProductPurchase(player, info.Id)
+				local okPrompt, promptErr = pcall(function()
+					MarketplaceService:PromptProductPurchase(player, info.Id)
+				end)
+				if not okPrompt then
+					warn("[MonetizationService] PromptProductPurchase failed:", promptErr)
+				end
 			end
 		end
 	end)
