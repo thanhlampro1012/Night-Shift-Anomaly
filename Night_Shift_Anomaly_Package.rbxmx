@@ -1962,6 +1962,7 @@ local TeleportService = game:GetService("TeleportService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RemotesInit = require(Shared:WaitForChild("RemotesInit"))
+local DataManager = require(script.Parent:WaitForChild("DataManager"))
 
 local SoftShutdownManager = {}
 
@@ -1990,6 +1991,10 @@ local function returnPlayerToFreshServer(player: Player)
 end
 
 local function inspectHoldingArrival(player: Player)
+	-- Chỉ phòng ReservedServer (PrivateServerId ~= "" và PrivateServerOwnerId == 0) mới hợp lệ làm phòng chờ Soft-Shutdown, chống client spoof TeleportData trên server công cộng!
+	if game.PrivateServerId == "" or game.PrivateServerOwnerId ~= 0 then
+		return
+	end
 	local ok, joinData = pcall(function()
 		return player:GetJoinData()
 	end)
@@ -2032,13 +2037,22 @@ function SoftShutdownManager.Init()
 			Color3.fromRGB(115, 235, 255)
 		)
 
+		-- Bắt buộc lưu và nhả SessionLock TRƯỚC khi chuyển người chơi sang phòng mới để tránh kẹt khóa 300s
+		DataManager.SaveAllForShutdown()
+
+		-- Lấy lại danh sách người chơi còn trong phòng sau khi SaveAllForShutdown() yield để tránh TeleportAsync lỗi do player đã thoát
+		local activePlayers = Players:GetPlayers()
+		if #activePlayers == 0 then
+			return
+		end
+
 		local ok, err = pcall(function()
 			local accessCode = TeleportService:ReserveServer(game.PlaceId)
 			local options = Instance.new("TeleportOptions")
 			local mutableOptions = (options :: unknown) :: { ReservedServerAccessCode: string }
 			mutableOptions.ReservedServerAccessCode = accessCode
 			options:SetTeleportData({ IsSoftShutdownHolding = true })
-			TeleportService:TeleportAsync(game.PlaceId, list, options)
+			TeleportService:TeleportAsync(game.PlaceId, activePlayers, options)
 		end)
 		if not ok then
 			warn("[SoftShutdownManager] Loi ReserveServer/TeleportAsync khi dong server: " .. tostring(err))
@@ -2072,12 +2086,14 @@ local DataManager = require(script.Parent:WaitForChild("DataManager"))
 
 local GlobalLeaderboardManager = {}
 
+local IS_STUDIO = RunService:IsStudio()
 local REFRESH_INTERVAL_SECONDS = 75
 local shiftsOrderedStore: OrderedDataStore? = nil
 local anomsOrderedStore: OrderedDataStore? = nil
 pcall(function()
-	shiftsOrderedStore = DataStoreService:GetOrderedDataStore("NightShiftAnomaly_LB_Shifts_v1")
-	anomsOrderedStore = DataStoreService:GetOrderedDataStore("NightShiftAnomaly_LB_Anoms_v1")
+	local suffix = if IS_STUDIO then "_STUDIO" else ""
+	shiftsOrderedStore = DataStoreService:GetOrderedDataStore("NightShiftAnomaly_LB_Shifts_v1" .. suffix)
+	anomsOrderedStore = DataStoreService:GetOrderedDataStore("NightShiftAnomaly_LB_Anoms_v1" .. suffix)
 end)
 
 type BoardRefs = {
@@ -4778,6 +4794,7 @@ local DataManager = {}
 
 local IS_STUDIO = RunService:IsStudio()
 local DATASTORE_NAME = "NightShiftAnomaly_Data_v2"
+local EFFECTIVE_DATASTORE_NAME = if IS_STUDIO then DATASTORE_NAME .. "_STUDIO" else DATASTORE_NAME
 local DATA_SCHEMA_VERSION = 2
 local SESSION_LOCK_TTL_SEC = 300
 local MAX_SAVED_RECEIPTS = 50
@@ -4785,7 +4802,7 @@ local CURRENT_JOB_ID = if #game.JobId > 0 then game.JobId else HttpService:Gener
 
 local store: GlobalDataStore? = nil
 pcall(function()
-	store = DataStoreService:GetDataStore(DATASTORE_NAME)
+	store = DataStoreService:GetDataStore(EFFECTIVE_DATASTORE_NAME)
 end)
 
 export type SessionLock = {
@@ -4845,8 +4862,10 @@ local savingLocks: { [Player]: boolean } = {}
 local pendingSaveFlags: { [Player]: boolean } = {}
 local pendingReleaseFlags: { [Player]: boolean } = {}
 local lastSaveSuccess: { [Player]: boolean } = {}
+local closingPlayers: { [Player]: boolean } = {}
 local loadingPlayers: { [Player]: boolean } = {}
 local lockOwned: { [Player]: boolean } = {}
+local activeSaves = 0
 
 local function defaultProfile(loadedOk: boolean): StaffProfile
 	return {
@@ -5075,6 +5094,7 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 	if player.Parent ~= Players then
 		if lockOwned[player] and store then
 			local storeRef: GlobalDataStore = store
+			activeSaves += 1
 			task.spawn(function()
 				pcall(function()
 					storeRef:UpdateAsync(key, function(oldRaw: unknown): unknown
@@ -5094,6 +5114,7 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 						return nil
 					end)
 				end)
+				activeSaves = math.max(0, activeSaves - 1)
 			end)
 		end
 		lockOwned[player] = nil
@@ -5129,7 +5150,7 @@ function DataManager.SavePlayer(player: Player, releaseLock: boolean?): boolean
 		if releaseLock == true then
 			pendingReleaseFlags[player] = true
 		end
-		local waitUntil = os.clock() + 5.0
+		local waitUntil = os.clock() + (if releaseLock == true then 18.0 else 5.0)
 		while savingLocks[player] and os.clock() < waitUntil do
 			task.wait(0.05)
 		end
@@ -5140,6 +5161,7 @@ function DataManager.SavePlayer(player: Player, releaseLock: boolean?): boolean
 	pendingSaveFlags[player] = nil
 	pendingReleaseFlags[player] = nil
 	lastSaveSuccess[player] = false
+	activeSaves += 1
 
 	local storeRef = store :: GlobalDataStore
 	local key = "Staff_" .. tostring(player.UserId)
@@ -5316,15 +5338,23 @@ function DataManager.SavePlayer(player: Player, releaseLock: boolean?): boolean
 			end
 			task.wait(0.4)
 		end
-		if lockStolen then
+		lastSaveSuccess[player] = finalOk
+		if shouldRelease or lockStolen then
 			break
 		end
-	until not pendingSaveFlags[player]
+	until not pendingSaveFlags[player] and not pendingReleaseFlags[player]
 
-	lastSaveSuccess[player] = finalOk
+	activeSaves = math.max(0, activeSaves - 1)
 	savingLocks[player] = nil
 	pendingSaveFlags[player] = nil
 	pendingReleaseFlags[player] = nil
+	if closingPlayers[player] then
+		profiles[player] = nil
+		lastSaveSuccess[player] = nil
+		loadingPlayers[player] = nil
+		lockOwned[player] = nil
+		closingPlayers[player] = nil
+	end
 	return finalOk
 end
 
@@ -5663,14 +5693,44 @@ function DataManager.RecordFlawlessShift(player: Player)
 end
 
 function DataManager.CleanupPlayer(player: Player)
+	closingPlayers[player] = true
 	DataManager.SavePlayer(player, true)
-	profiles[player] = nil
-	savingLocks[player] = nil
-	pendingSaveFlags[player] = nil
-	pendingReleaseFlags[player] = nil
-	lastSaveSuccess[player] = nil
-	loadingPlayers[player] = nil
-	lockOwned[player] = nil
+	if not savingLocks[player] then
+		profiles[player] = nil
+		savingLocks[player] = nil
+		pendingSaveFlags[player] = nil
+		pendingReleaseFlags[player] = nil
+		lastSaveSuccess[player] = nil
+		loadingPlayers[player] = nil
+		lockOwned[player] = nil
+		closingPlayers[player] = nil
+	end
+end
+
+function DataManager.SaveAllForShutdown()
+	local targets: { Player } = {}
+	local seenIds: { [number]: boolean } = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		seenIds[plr.UserId] = true
+		table.insert(targets, plr)
+	end
+	for plr in pairs(profiles) do
+		if not seenIds[plr.UserId] then
+			seenIds[plr.UserId] = true
+			table.insert(targets, plr)
+		end
+	end
+	local remaining = #targets
+	for _, plr in ipairs(targets) do
+		task.spawn(function()
+			DataManager.SavePlayer(plr, true)
+			remaining -= 1
+		end)
+	end
+	local deadline = os.clock() + (if RunService:IsStudio() then 1.5 else 10.0)
+	while (remaining > 0 or activeSaves > 0) and os.clock() < deadline do
+		task.wait(0.1)
+	end
 end
 
 function DataManager.Init()
@@ -5684,18 +5744,7 @@ function DataManager.Init()
 	end)
 
 	game:BindToClose(function()
-		local list = Players:GetPlayers()
-		local remaining = #list
-		for _, plr in ipairs(list) do
-			task.spawn(function()
-				DataManager.SavePlayer(plr, true)
-				remaining -= 1
-			end)
-		end
-		local deadline = os.clock() + (if RunService:IsStudio() then 1.5 else 8.0)
-		while remaining > 0 and os.clock() < deadline do
-			task.wait(0.1)
-		end
+		DataManager.SaveAllForShutdown()
 	end)
 end
 
@@ -5886,6 +5935,8 @@ local function broadcastDifficultyVotes()
 	end
 end
 
+local lastVoteBannerClock: { [Player]: number } = {}
+local charAddedConns: { [Player]: RBXScriptConnection } = {}
 RemotesInit.GetEvent("VoteDifficultyRequest").OnServerEvent:Connect(function(player: Player, rawMode: unknown)
 	local now = os.clock()
 	if lastVoteClock[player] and (now - lastVoteClock[player]) < 0.8 then
@@ -5898,12 +5949,18 @@ RemotesInit.GetEvent("VoteDifficultyRequest").OnServerEvent:Connect(function(pla
 	if rawMode ~= "Normal" and rawMode ~= "Nightmare" then
 		return
 	end
+	if difficultyVotes[player] == rawMode then
+		return
+	end
 	difficultyVotes[player] = rawMode
 	broadcastDifficultyVotes()
-	RemotesInit.GetEvent("ShiftAlertBanner"):FireAllClients(
-		{ Key = "VoteCast", Args = { player.DisplayName, "@mode:" .. rawMode } },
-		if rawMode == "Nightmare" then Color3.fromRGB(255, 130, 115) else Color3.fromRGB(130, 230, 255)
-	)
+	if not lastVoteBannerClock[player] or (now - lastVoteBannerClock[player]) >= 6.0 then
+		lastVoteBannerClock[player] = now
+		RemotesInit.GetEvent("ShiftAlertBanner"):FireAllClients(
+			{ Key = "VoteCast", Args = { player.DisplayName, "@mode:" .. rawMode } },
+			if rawMode == "Nightmare" then Color3.fromRGB(255, 130, 115) else Color3.fromRGB(130, 230, 255)
+		)
+	end
 end)
 
 -- 2. Đăng ký phần thưởng Developer Products
@@ -5939,7 +5996,10 @@ local function onPlayerAdded(player: Player)
 		end
 	end
 
-	player.CharacterAdded:Connect(onChar)
+	if charAddedConns[player] then
+		charAddedConns[player]:Disconnect()
+	end
+	charAddedConns[player] = player.CharacterAdded:Connect(onChar)
 	if player.Character then
 		task.spawn(onChar, player.Character)
 	end
@@ -5964,8 +6024,13 @@ for _, existing in ipairs(Players:GetPlayers()) do
 	task.spawn(onPlayerAdded, existing)
 end
 Players.PlayerRemoving:Connect(function(player)
+	if charAddedConns[player] then
+		charAddedConns[player]:Disconnect()
+		charAddedConns[player] = nil
+	end
 	difficultyVotes[player] = nil
 	lastVoteClock[player] = nil
+	lastVoteBannerClock[player] = nil
 	lastPingClock[player] = nil
 	local uidStr = tostring(player.UserId)
 	for pairKey in pairs(friendPairCache) do
@@ -6581,17 +6646,30 @@ end
 function MonetizationService.CheckOwnedPasses(player: Player)
 	local anyGranted = false
 	for passKey, info in pairs(MonetizationConfig.GAMEPASSES) do
+		if player.Parent ~= Players then
+			return
+		end
 		if info.Id > 0 then
-			local ok, owns = pcall(function()
-				return MarketplaceService:UserOwnsGamePassAsync(player.UserId, info.Id)
-			end)
-			if ok and owns then
+			local owns = false
+			for attempt = 1, 3 do
+				local ok, res = pcall(function()
+					return MarketplaceService:UserOwnsGamePassAsync(player.UserId, info.Id)
+				end)
+				if ok then
+					owns = res == true
+					break
+				end
+				if attempt < 3 then
+					task.wait(0.5 * attempt)
+				end
+			end
+			if owns and player.Parent == Players then
 				MonetizationService.GrantGamepass(player, passKey, true)
 				anyGranted = true
 			end
 		end
 	end
-	if anyGranted then
+	if anyGranted and player.Parent == Players then
 		MonetizationService.SyncPerksToClient(player)
 	end
 end
@@ -6959,65 +7037,93 @@ function MonetizationService.Init()
 		end
 	end)
 
+	local receiptBusy: { [number]: boolean } = {}
 	MarketplaceService.ProcessReceipt = function(receipt)
-		local buyer = Players:GetPlayerByUserId(receipt.PlayerId)
-		if buyer and DataManager.IsLoading(buyer) then
-			local waitDeadline = os.clock() + 5.0
-			while DataManager.IsLoading(buyer) and buyer.Parent == Players and os.clock() < waitDeadline do
-				task.wait(0.1)
-			end
-		end
-		local prof = if buyer then DataManager.GetProfile(buyer) else nil
-		if not buyer or buyer.Parent ~= Players or not prof or not DataManager.IsReady(buyer) then
+		local buyerId = receipt.PlayerId
+		if receiptBusy[buyerId] then
 			return Enum.ProductPurchaseDecision.NotProcessedYet
 		end
+		receiptBusy[buyerId] = true
 
-		local purchaseId = tostring(receipt.PurchaseId)
-		if DataManager.HasProcessedReceipt(buyer, purchaseId) then
-			return Enum.ProductPurchaseDecision.PurchaseGranted
-		end
-
-		local matchedAction: string? = nil
-		for _, info in pairs(MonetizationConfig.PRODUCTS) do
-			if info.Id > 0 and info.Id == receipt.ProductId then
-				matchedAction = info.RewardAction
-				break
+		local okCall, res = pcall(function(): Enum.ProductPurchaseDecision
+			local buyer = Players:GetPlayerByUserId(buyerId)
+			if buyer and DataManager.IsLoading(buyer) then
+				local waitDeadline = os.clock() + 5.0
+				while DataManager.IsLoading(buyer) and buyer.Parent == Players and os.clock() < waitDeadline do
+					task.wait(0.1)
+				end
 			end
-		end
-
-		if not matchedAction then
-			return Enum.ProductPurchaseDecision.NotProcessedYet
-		end
-
-		if matchedAction == "GrantMonsterPower" then
-			prof.MonsterSabotageCharges += 3
-			DataManager.MarkReceiptProcessed(buyer, purchaseId)
-			local saved = DataManager.SavePlayer(buyer)
-			if not saved then
-				prof.MonsterSabotageCharges = math.max(0, prof.MonsterSabotageCharges - 3)
-				DataManager.UnmarkReceiptProcessed(buyer, purchaseId)
+			local prof = if buyer then DataManager.GetProfile(buyer) else nil
+			if not buyer or buyer.Parent ~= Players or not prof or not DataManager.IsReady(buyer) then
 				return Enum.ProductPurchaseDecision.NotProcessedYet
 			end
-			MonetizationService.SyncPerksToClient(buyer)
-			RemotesInit.GetEvent("ShiftAlertBanner"):FireClient(
-				buyer,
-				{ Key = "ProductMonsterGranted", Args = {} },
-				Color3.fromRGB(220, 95, 255)
-			)
-			return Enum.ProductPurchaseDecision.PurchaseGranted
-		end
 
-		local ok, err = pcall(function()
-			MonetizationService.ExecuteProduct(buyer, matchedAction :: string)
+			local purchaseId = tostring(receipt.PurchaseId)
+			if DataManager.HasProcessedReceipt(buyer, purchaseId) then
+				return Enum.ProductPurchaseDecision.PurchaseGranted
+			end
+
+			local matchedAction: string? = nil
+			for _, info in pairs(MonetizationConfig.PRODUCTS) do
+				if info.Id > 0 and info.Id == receipt.ProductId then
+					matchedAction = info.RewardAction
+					break
+				end
+			end
+
+			if not matchedAction then
+				return Enum.ProductPurchaseDecision.NotProcessedYet
+			end
+
+			if matchedAction == "GrantMonsterPower" then
+				prof.MonsterSabotageCharges += 3
+				DataManager.MarkReceiptProcessed(buyer, purchaseId)
+				local saved = DataManager.SavePlayer(buyer)
+				if not saved then
+					if prof.MonsterSabotageCharges >= 3 then
+						prof.MonsterSabotageCharges -= 3
+						DataManager.UnmarkReceiptProcessed(buyer, purchaseId)
+						return Enum.ProductPurchaseDecision.NotProcessedYet
+					end
+					-- Đã dùng lượt trong lúc chờ lưu: giữ PurchaseGranted tránh dupe
+					warn("[MonetizationService] Khong the rollback MonsterSabotageCharges cho " .. buyer.Name)
+				end
+				MonetizationService.SyncPerksToClient(buyer)
+				RemotesInit.GetEvent("ShiftAlertBanner"):FireClient(
+					buyer,
+					{ Key = "ProductMonsterGranted", Args = {} },
+					Color3.fromRGB(220, 95, 255)
+				)
+				return Enum.ProductPurchaseDecision.PurchaseGranted
+			end
+
+			local ok, err = pcall(function()
+				MonetizationService.ExecuteProduct(buyer, matchedAction :: string)
+			end)
+			if not ok then
+				warn("[MonetizationService] Loi ProcessReceipt (" .. tostring(matchedAction) .. "): " .. tostring(err))
+				return Enum.ProductPurchaseDecision.NotProcessedYet
+			end
+
+			DataManager.MarkReceiptProcessed(buyer, purchaseId)
+			local savedOk = DataManager.SavePlayer(buyer)
+			if not savedOk then
+				warn("[MonetizationService] Luu bien lai " .. tostring(matchedAction) .. " that bai cho " .. buyer.Name .. ", thu luu lai o nen.")
+				task.delay(1.5, function()
+					if buyer.Parent == Players then
+						DataManager.SavePlayer(buyer, false)
+					end
+				end)
+			end
+			return Enum.ProductPurchaseDecision.PurchaseGranted
 		end)
-		if not ok then
-			warn("[MonetizationService] Loi ProcessReceipt (" .. tostring(matchedAction) .. "): " .. tostring(err))
+
+		receiptBusy[buyerId] = nil
+		if not okCall or typeof(res) ~= "EnumItem" then
+			warn("[MonetizationService] Loi ngoai le ProcessReceipt: " .. tostring(res))
 			return Enum.ProductPurchaseDecision.NotProcessedYet
 		end
-
-		DataManager.MarkReceiptProcessed(buyer, purchaseId)
-		DataManager.SavePlayer(buyer)
-		return Enum.ProductPurchaseDecision.PurchaseGranted
+		return res :: Enum.ProductPurchaseDecision
 	end
 end
 
@@ -13210,7 +13316,7 @@ btnShop.Activated:Connect(function()
 end)
 
 UserInputService.InputBegan:Connect(function(input: InputObject, gp: boolean)
-	if gp then
+	if gp or titleOverlay.Visible then
 		return
 	end
 	if viewingCctv then

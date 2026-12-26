@@ -10,12 +10,14 @@ local DataManager = require(script.Parent:WaitForChild("DataManager"))
 
 local GlobalLeaderboardManager = {}
 
+local IS_STUDIO = RunService:IsStudio()
 local REFRESH_INTERVAL_SECONDS = 75
 local shiftsOrderedStore: OrderedDataStore? = nil
 local anomsOrderedStore: OrderedDataStore? = nil
 pcall(function()
-	shiftsOrderedStore = DataStoreService:GetOrderedDataStore("NightShiftAnomaly_LB_Shifts_v1")
-	anomsOrderedStore = DataStoreService:GetOrderedDataStore("NightShiftAnomaly_LB_Anoms_v1")
+	local suffix = if IS_STUDIO then "_STUDIO" else ""
+	shiftsOrderedStore = DataStoreService:GetOrderedDataStore("NightShiftAnomaly_LB_Shifts_v1" .. suffix)
+	anomsOrderedStore = DataStoreService:GetOrderedDataStore("NightShiftAnomaly_LB_Anoms_v1" .. suffix)
 end)
 
 type BoardRefs = {

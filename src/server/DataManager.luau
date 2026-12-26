@@ -20,6 +20,7 @@ local DataManager = {}
 
 local IS_STUDIO = RunService:IsStudio()
 local DATASTORE_NAME = "NightShiftAnomaly_Data_v2"
+local EFFECTIVE_DATASTORE_NAME = if IS_STUDIO then DATASTORE_NAME .. "_STUDIO" else DATASTORE_NAME
 local DATA_SCHEMA_VERSION = 2
 local SESSION_LOCK_TTL_SEC = 300
 local MAX_SAVED_RECEIPTS = 50
@@ -27,7 +28,7 @@ local CURRENT_JOB_ID = if #game.JobId > 0 then game.JobId else HttpService:Gener
 
 local store: GlobalDataStore? = nil
 pcall(function()
-	store = DataStoreService:GetDataStore(DATASTORE_NAME)
+	store = DataStoreService:GetDataStore(EFFECTIVE_DATASTORE_NAME)
 end)
 
 export type SessionLock = {
@@ -87,8 +88,10 @@ local savingLocks: { [Player]: boolean } = {}
 local pendingSaveFlags: { [Player]: boolean } = {}
 local pendingReleaseFlags: { [Player]: boolean } = {}
 local lastSaveSuccess: { [Player]: boolean } = {}
+local closingPlayers: { [Player]: boolean } = {}
 local loadingPlayers: { [Player]: boolean } = {}
 local lockOwned: { [Player]: boolean } = {}
+local activeSaves = 0
 
 local function defaultProfile(loadedOk: boolean): StaffProfile
 	return {
@@ -317,6 +320,7 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 	if player.Parent ~= Players then
 		if lockOwned[player] and store then
 			local storeRef: GlobalDataStore = store
+			activeSaves += 1
 			task.spawn(function()
 				pcall(function()
 					storeRef:UpdateAsync(key, function(oldRaw: unknown): unknown
@@ -336,6 +340,7 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 						return nil
 					end)
 				end)
+				activeSaves = math.max(0, activeSaves - 1)
 			end)
 		end
 		lockOwned[player] = nil
@@ -371,7 +376,7 @@ function DataManager.SavePlayer(player: Player, releaseLock: boolean?): boolean
 		if releaseLock == true then
 			pendingReleaseFlags[player] = true
 		end
-		local waitUntil = os.clock() + 5.0
+		local waitUntil = os.clock() + (if releaseLock == true then 18.0 else 5.0)
 		while savingLocks[player] and os.clock() < waitUntil do
 			task.wait(0.05)
 		end
@@ -382,6 +387,7 @@ function DataManager.SavePlayer(player: Player, releaseLock: boolean?): boolean
 	pendingSaveFlags[player] = nil
 	pendingReleaseFlags[player] = nil
 	lastSaveSuccess[player] = false
+	activeSaves += 1
 
 	local storeRef = store :: GlobalDataStore
 	local key = "Staff_" .. tostring(player.UserId)
@@ -558,15 +564,23 @@ function DataManager.SavePlayer(player: Player, releaseLock: boolean?): boolean
 			end
 			task.wait(0.4)
 		end
-		if lockStolen then
+		lastSaveSuccess[player] = finalOk
+		if shouldRelease or lockStolen then
 			break
 		end
-	until not pendingSaveFlags[player]
+	until not pendingSaveFlags[player] and not pendingReleaseFlags[player]
 
-	lastSaveSuccess[player] = finalOk
+	activeSaves = math.max(0, activeSaves - 1)
 	savingLocks[player] = nil
 	pendingSaveFlags[player] = nil
 	pendingReleaseFlags[player] = nil
+	if closingPlayers[player] then
+		profiles[player] = nil
+		lastSaveSuccess[player] = nil
+		loadingPlayers[player] = nil
+		lockOwned[player] = nil
+		closingPlayers[player] = nil
+	end
 	return finalOk
 end
 
@@ -905,14 +919,44 @@ function DataManager.RecordFlawlessShift(player: Player)
 end
 
 function DataManager.CleanupPlayer(player: Player)
+	closingPlayers[player] = true
 	DataManager.SavePlayer(player, true)
-	profiles[player] = nil
-	savingLocks[player] = nil
-	pendingSaveFlags[player] = nil
-	pendingReleaseFlags[player] = nil
-	lastSaveSuccess[player] = nil
-	loadingPlayers[player] = nil
-	lockOwned[player] = nil
+	if not savingLocks[player] then
+		profiles[player] = nil
+		savingLocks[player] = nil
+		pendingSaveFlags[player] = nil
+		pendingReleaseFlags[player] = nil
+		lastSaveSuccess[player] = nil
+		loadingPlayers[player] = nil
+		lockOwned[player] = nil
+		closingPlayers[player] = nil
+	end
+end
+
+function DataManager.SaveAllForShutdown()
+	local targets: { Player } = {}
+	local seenIds: { [number]: boolean } = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		seenIds[plr.UserId] = true
+		table.insert(targets, plr)
+	end
+	for plr in pairs(profiles) do
+		if not seenIds[plr.UserId] then
+			seenIds[plr.UserId] = true
+			table.insert(targets, plr)
+		end
+	end
+	local remaining = #targets
+	for _, plr in ipairs(targets) do
+		task.spawn(function()
+			DataManager.SavePlayer(plr, true)
+			remaining -= 1
+		end)
+	end
+	local deadline = os.clock() + (if RunService:IsStudio() then 1.5 else 10.0)
+	while (remaining > 0 or activeSaves > 0) and os.clock() < deadline do
+		task.wait(0.1)
+	end
 end
 
 function DataManager.Init()
@@ -926,18 +970,7 @@ function DataManager.Init()
 	end)
 
 	game:BindToClose(function()
-		local list = Players:GetPlayers()
-		local remaining = #list
-		for _, plr in ipairs(list) do
-			task.spawn(function()
-				DataManager.SavePlayer(plr, true)
-				remaining -= 1
-			end)
-		end
-		local deadline = os.clock() + (if RunService:IsStudio() then 1.5 else 8.0)
-		while remaining > 0 and os.clock() < deadline do
-			task.wait(0.1)
-		end
+		DataManager.SaveAllForShutdown()
 	end)
 end
 

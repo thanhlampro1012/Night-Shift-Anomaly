@@ -177,6 +177,8 @@ local function broadcastDifficultyVotes()
 	end
 end
 
+local lastVoteBannerClock: { [Player]: number } = {}
+local charAddedConns: { [Player]: RBXScriptConnection } = {}
 RemotesInit.GetEvent("VoteDifficultyRequest").OnServerEvent:Connect(function(player: Player, rawMode: unknown)
 	local now = os.clock()
 	if lastVoteClock[player] and (now - lastVoteClock[player]) < 0.8 then
@@ -189,12 +191,18 @@ RemotesInit.GetEvent("VoteDifficultyRequest").OnServerEvent:Connect(function(pla
 	if rawMode ~= "Normal" and rawMode ~= "Nightmare" then
 		return
 	end
+	if difficultyVotes[player] == rawMode then
+		return
+	end
 	difficultyVotes[player] = rawMode
 	broadcastDifficultyVotes()
-	RemotesInit.GetEvent("ShiftAlertBanner"):FireAllClients(
-		{ Key = "VoteCast", Args = { player.DisplayName, "@mode:" .. rawMode } },
-		if rawMode == "Nightmare" then Color3.fromRGB(255, 130, 115) else Color3.fromRGB(130, 230, 255)
-	)
+	if not lastVoteBannerClock[player] or (now - lastVoteBannerClock[player]) >= 6.0 then
+		lastVoteBannerClock[player] = now
+		RemotesInit.GetEvent("ShiftAlertBanner"):FireAllClients(
+			{ Key = "VoteCast", Args = { player.DisplayName, "@mode:" .. rawMode } },
+			if rawMode == "Nightmare" then Color3.fromRGB(255, 130, 115) else Color3.fromRGB(130, 230, 255)
+		)
+	end
 end)
 
 -- 2. Đăng ký phần thưởng Developer Products
@@ -230,7 +238,10 @@ local function onPlayerAdded(player: Player)
 		end
 	end
 
-	player.CharacterAdded:Connect(onChar)
+	if charAddedConns[player] then
+		charAddedConns[player]:Disconnect()
+	end
+	charAddedConns[player] = player.CharacterAdded:Connect(onChar)
 	if player.Character then
 		task.spawn(onChar, player.Character)
 	end
@@ -255,8 +266,13 @@ for _, existing in ipairs(Players:GetPlayers()) do
 	task.spawn(onPlayerAdded, existing)
 end
 Players.PlayerRemoving:Connect(function(player)
+	if charAddedConns[player] then
+		charAddedConns[player]:Disconnect()
+		charAddedConns[player] = nil
+	end
 	difficultyVotes[player] = nil
 	lastVoteClock[player] = nil
+	lastVoteBannerClock[player] = nil
 	lastPingClock[player] = nil
 	local uidStr = tostring(player.UserId)
 	for pairKey in pairs(friendPairCache) do

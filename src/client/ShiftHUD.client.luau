@@ -2254,7 +2254,7 @@ btnShop.Activated:Connect(function()
 end)
 
 UserInputService.InputBegan:Connect(function(input: InputObject, gp: boolean)
-	if gp then
+	if gp or titleOverlay.Visible then
 		return
 	end
 	if viewingCctv then

@@ -9,6 +9,7 @@ local TeleportService = game:GetService("TeleportService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RemotesInit = require(Shared:WaitForChild("RemotesInit"))
+local DataManager = require(script.Parent:WaitForChild("DataManager"))
 
 local SoftShutdownManager = {}
 
@@ -37,6 +38,10 @@ local function returnPlayerToFreshServer(player: Player)
 end
 
 local function inspectHoldingArrival(player: Player)
+	-- Chỉ phòng ReservedServer (PrivateServerId ~= "" và PrivateServerOwnerId == 0) mới hợp lệ làm phòng chờ Soft-Shutdown, chống client spoof TeleportData trên server công cộng!
+	if game.PrivateServerId == "" or game.PrivateServerOwnerId ~= 0 then
+		return
+	end
 	local ok, joinData = pcall(function()
 		return player:GetJoinData()
 	end)
@@ -79,13 +84,22 @@ function SoftShutdownManager.Init()
 			Color3.fromRGB(115, 235, 255)
 		)
 
+		-- Bắt buộc lưu và nhả SessionLock TRƯỚC khi chuyển người chơi sang phòng mới để tránh kẹt khóa 300s
+		DataManager.SaveAllForShutdown()
+
+		-- Lấy lại danh sách người chơi còn trong phòng sau khi SaveAllForShutdown() yield để tránh TeleportAsync lỗi do player đã thoát
+		local activePlayers = Players:GetPlayers()
+		if #activePlayers == 0 then
+			return
+		end
+
 		local ok, err = pcall(function()
 			local accessCode = TeleportService:ReserveServer(game.PlaceId)
 			local options = Instance.new("TeleportOptions")
 			local mutableOptions = (options :: unknown) :: { ReservedServerAccessCode: string }
 			mutableOptions.ReservedServerAccessCode = accessCode
 			options:SetTeleportData({ IsSoftShutdownHolding = true })
-			TeleportService:TeleportAsync(game.PlaceId, list, options)
+			TeleportService:TeleportAsync(game.PlaceId, activePlayers, options)
 		end)
 		if not ok then
 			warn("[SoftShutdownManager] Loi ReserveServer/TeleportAsync khi dong server: " .. tostring(err))
