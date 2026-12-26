@@ -1347,6 +1347,7 @@ local BANNER_TEMPLATES: { [string]: { [string]: string } } = {
 		QueueTeleportFail = "Không thể chuyển phòng ca trực lúc này, vui lòng bước vào hàng chờ lại!",
 		QueueStartedStudio = "%s: Đã nhận ca trực tại siêu thị (Chế độ Studio/Tại chỗ)!",
 		SoftShutdownIncoming = "MÁY CHỦ ĐANG CẬP NHẬT BẢN MỚI! Đang tự động chuyển đội sang phòng mới (không mất dữ liệu)...",
+		SoftShutdownPendingLock = "Đang đồng bộ nốt hồ sơ cũ trước khi vào máy chủ mới (vui lòng chờ vài giây)...",
 		SoftShutdownReturning = "Bản cập nhật mới đã sẵn sàng! Đang tự động đưa bạn vào máy chủ mới...",
 	},
 	en = {
@@ -1410,6 +1411,7 @@ local BANNER_TEMPLATES: { [string]: { [string]: string } } = {
 		QueueTeleportFail = "Could not transfer to a shift server right now, please re-enter the queue!",
 		QueueStartedStudio = "%s: Shift started inside the store (Studio / Local mode)!",
 		SoftShutdownIncoming = "SERVER UPDATING! Automatically transferring your squad to a fresh server (data safe)...",
+		SoftShutdownPendingLock = "Finalizing your saved profile before entering the new server (please wait a few seconds)...",
 		SoftShutdownReturning = "Update ready! Returning you to a brand-new server now...",
 	},
 }
@@ -1733,17 +1735,126 @@ return RemotesInit
 ]]></string>
         </Properties>
       </Item>
+      <Item class="ModuleScript" referent="6">
+        <Properties>
+          <string name="Name">ShutdownPolicy</string>
+          <string name="Source"><![CDATA[--!strict
+-- Chính sách điều phối Soft-Shutdown thuần (không phụ thuộc Roblox API, dùng chung cho server và unit test Lune).
+
+local ShutdownPolicy = {}
+
+ShutdownPolicy.PRIMARY_SAVE_BUDGET_SEC = 8.0
+ShutdownPolicy.RETRY_SAVE_BUDGET_SEC = 4.0
+ShutdownPolicy.POST_TELEPORT_WAIT_SEC = 6.0
+ShutdownPolicy.MAX_BIND_TO_CLOSE_BUDGET_SEC = 22.0
+
+export type SaveOutcome = "saved" | "failed" | "pending"
+
+export type ShutdownSaveReport = {
+	saved: { [number]: boolean },
+	failed: { [number]: boolean },
+	pending: { [number]: boolean },
+	pendingCount: number,
+}
+
+export type TeleportPlan = {
+	readyIds: { number },
+	delayedIds: { number },
+	pendingCount: number,
+}
+
+-- Thời gian giữ ở phòng chờ trước khi trả về server mới:
+-- nếu người chơi chưa kịp nhả SessionLock ở server cũ, chờ thêm để tránh kẹt khóa.
+function ShutdownPolicy.holdDelaySeconds(lockPending: boolean): number
+	return if lockPending then 8.0 else 4.0
+end
+
+-- Độ trễ retry khi nạp hồ sơ bị SessionLock đang bận (bounded, không bao giờ thay bằng profile rỗng).
+function ShutdownPolicy.loadRetryDelay(attempt: number): number
+	local clamped = math.clamp(attempt, 1, 5)
+	return 0.4 * clamped
+end
+
+-- Lập kế hoạch chuyển phòng chỉ cho người còn ở lại trong phòng, tách nhóm đã lưu xong và nhóm chờ nhả khóa.
+function ShutdownPolicy.planTeleport(activeUserIds: { number }, report: ShutdownSaveReport): TeleportPlan
+	local readyIds: { number } = {}
+	local delayedIds: { number } = {}
+	local seen: { [number]: boolean } = {}
+
+	for _, uid in ipairs(activeUserIds) do
+		if not seen[uid] then
+			seen[uid] = true
+			if report.saved[uid] == true and report.pending[uid] ~= true and report.failed[uid] ~= true then
+				table.insert(readyIds, uid)
+			else
+				table.insert(delayedIds, uid)
+			end
+		end
+	end
+
+	return {
+		readyIds = readyIds,
+		delayedIds = delayedIds,
+		pendingCount = #delayedIds,
+	}
+end
+
+-- Chạy chuỗi shutdown thuần cho kiểm thử giả lập (save chậm quá hạn, save lỗi, người rời giữa chừng).
+function ShutdownPolicy.simulateShutdown(
+	initialUserIds: { number },
+	saveOutcomeByUser: { [number]: SaveOutcome },
+	stillPresentAfterSave: { [number]: boolean }
+): (ShutdownSaveReport, TeleportPlan)
+	local saved: { [number]: boolean } = {}
+	local failed: { [number]: boolean } = {}
+	local pending: { [number]: boolean } = {}
+	local pendingCount = 0
+
+	for _, uid in ipairs(initialUserIds) do
+		local outcome = saveOutcomeByUser[uid] or "pending"
+		if outcome == "saved" then
+			saved[uid] = true
+		elseif outcome == "failed" then
+			failed[uid] = true
+			pendingCount += 1
+		else
+			pending[uid] = true
+			pendingCount += 1
+		end
+	end
+
+	local report: ShutdownSaveReport = {
+		saved = saved,
+		failed = failed,
+		pending = pending,
+		pendingCount = pendingCount,
+	}
+
+	local activeIds: { number } = {}
+	for _, uid in ipairs(initialUserIds) do
+		if stillPresentAfterSave[uid] == true then
+			table.insert(activeIds, uid)
+		end
+	end
+
+	return report, ShutdownPolicy.planTeleport(activeIds, report)
+end
+
+return ShutdownPolicy
+]]></string>
+        </Properties>
+      </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="6">
+  <Item class="ServerScriptService" referent="7">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="7">
+    <Item class="Folder" referent="8">
       <Properties>
         <string name="Name">Server</string>
       </Properties>
-      <Item class="ModuleScript" referent="8">
+      <Item class="ModuleScript" referent="9">
         <Properties>
           <string name="Name">AnalyticsTracker</string>
           <string name="Source"><![CDATA[--!strict
@@ -1887,7 +1998,7 @@ return AnalyticsTracker
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="9">
+      <Item class="ModuleScript" referent="10">
         <Properties>
           <string name="Name">AnomalyManager</string>
           <string name="Source"><![CDATA[--!strict
@@ -3107,7 +3218,7 @@ return AnomalyManager
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="10">
+      <Item class="ModuleScript" referent="11">
         <Properties>
           <string name="Name">BadgeManager</string>
           <string name="Source"><![CDATA[--!strict
@@ -3178,7 +3289,7 @@ return BadgeManager
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="11">
+      <Item class="ModuleScript" referent="12">
         <Properties>
           <string name="Name">BlackoutHuntDirector</string>
           <string name="Source"><![CDATA[--!strict
@@ -4028,7 +4139,7 @@ return BlackoutHuntDirector
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="12">
+      <Item class="ModuleScript" referent="13">
         <Properties>
           <string name="Name">DailyRetentionManager</string>
           <string name="Source"><![CDATA[--!strict
@@ -4312,7 +4423,7 @@ return DailyRetentionManager
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="13">
+      <Item class="ModuleScript" referent="14">
         <Properties>
           <string name="Name">DataManager</string>
           <string name="Source"><![CDATA[--!strict
@@ -4330,6 +4441,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local ShutdownPolicy = require(Shared:WaitForChild("ShutdownPolicy"))
 
 local AnalyticsTracker = require(script.Parent:WaitForChild("AnalyticsTracker"))
 
@@ -4408,6 +4520,9 @@ local lastSaveSuccess: { [Player]: boolean } = {}
 local closingPlayers: { [Player]: boolean } = {}
 local loadingPlayers: { [Player]: boolean } = {}
 local lockOwned: { [Player]: boolean } = {}
+local releasedCleanly: { [number]: boolean } = {}
+local shutdownInFlight = false
+local lastShutdownReport: ShutdownPolicy.ShutdownSaveReport? = nil
 local activeSaves = 0
 
 local function defaultProfile(loadedOk: boolean): StaffProfile
@@ -4487,10 +4602,11 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 	local key = "Staff_" .. tostring(player.UserId)
 	loadingPlayers[player] = true
 	lockOwned[player] = false
+	releasedCleanly[player.UserId] = nil
 
 	if store then
 		local storeRef: GlobalDataStore = store
-		for _ = 1, 3 do
+		for attempt = 1, 5 do
 			local rawLoaded: unknown = nil
 			local lockBusy = false
 			local ok = pcall(function()
@@ -4628,7 +4744,10 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 				end
 				break
 			end
-			task.wait(0.4)
+			if player.Parent ~= Players then
+				break
+			end
+			task.wait(ShutdownPolicy.loadRetryDelay(attempt))
 		end
 	end
 
@@ -4679,6 +4798,9 @@ end
 
 function DataManager.SavePlayer(player: Player, releaseLock: boolean?): boolean
 	local prof = profiles[player]
+	if releaseLock == true and releasedCleanly[player.UserId] == true then
+		return true
+	end
 	if not prof or not store then
 		return true
 	end
@@ -4875,6 +4997,7 @@ function DataManager.SavePlayer(player: Player, releaseLock: boolean?): boolean
 				finalOk = true
 				if shouldRelease then
 					lockOwned[player] = false
+					releasedCleanly[player.UserId] = true
 					curProf.SessionLock = nil
 				end
 				break
@@ -5250,7 +5373,33 @@ function DataManager.CleanupPlayer(player: Player)
 	end
 end
 
-function DataManager.SaveAllForShutdown()
+function DataManager.SaveAllForShutdown(budgetSec: number?): ShutdownPolicy.ShutdownSaveReport
+	local budget = if budgetSec and budgetSec > 0
+		then budgetSec
+		else (if RunService:IsStudio() then 1.5 else ShutdownPolicy.PRIMARY_SAVE_BUDGET_SEC)
+
+	-- Single-flight: cả DataManager BindToClose và SoftShutdownManager BindToClose chia sẻ đúng 1 lượt lưu shutdown.
+	if shutdownInFlight then
+		local waitUntil = os.clock() + budget
+		while shutdownInFlight and os.clock() < waitUntil do
+			task.wait(0.05)
+		end
+		if lastShutdownReport then
+			return lastShutdownReport
+		end
+	elseif lastShutdownReport then
+		local existing = lastShutdownReport
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if releasedCleanly[plr.UserId] == true then
+				existing.saved[plr.UserId] = true
+				existing.failed[plr.UserId] = nil
+				existing.pending[plr.UserId] = nil
+			end
+		end
+		return existing
+	end
+
+	shutdownInFlight = true
 	local targets: { Player } = {}
 	local seenIds: { [number]: boolean } = {}
 	for _, plr in ipairs(Players:GetPlayers()) do
@@ -5263,17 +5412,90 @@ function DataManager.SaveAllForShutdown()
 			table.insert(targets, plr)
 		end
 	end
+	local saved: { [number]: boolean } = {}
+	local failed: { [number]: boolean } = {}
+	local pending: { [number]: boolean } = {}
+	local finished: { [number]: boolean } = {}
 	local remaining = #targets
 	for _, plr in ipairs(targets) do
-		task.spawn(function()
-			DataManager.SavePlayer(plr, true)
+		local uid = plr.UserId
+		if releasedCleanly[uid] == true then
+			finished[uid] = true
+			saved[uid] = true
 			remaining -= 1
-		end)
+		else
+			task.spawn(function()
+				local ok = DataManager.SavePlayer(plr, true)
+				finished[uid] = true
+				if ok or releasedCleanly[uid] == true then
+					saved[uid] = true
+				else
+					failed[uid] = true
+				end
+				remaining -= 1
+			end)
+		end
 	end
-	local deadline = os.clock() + (if RunService:IsStudio() then 1.5 else 10.0)
+	local deadline = os.clock() + budget
 	while (remaining > 0 or activeSaves > 0) and os.clock() < deadline do
 		task.wait(0.1)
 	end
+	local pendingCount = 0
+	for _, plr in ipairs(targets) do
+		local uid = plr.UserId
+		if releasedCleanly[uid] == true then
+			saved[uid] = true
+			failed[uid] = nil
+			pending[uid] = nil
+		elseif not finished[uid] then
+			pending[uid] = true
+			pendingCount += 1
+		elseif failed[uid] then
+			pendingCount += 1
+		end
+	end
+	if pendingCount > 0 then
+		warn("[DataManager] SaveAllForShutdown het han/chua xac nhan " .. tostring(pendingCount) .. " ho so.")
+	end
+	local report: ShutdownPolicy.ShutdownSaveReport = {
+		saved = saved,
+		failed = failed,
+		pending = pending,
+		pendingCount = pendingCount,
+	}
+	lastShutdownReport = report
+	shutdownInFlight = false
+	return report
+end
+
+-- Thử lưu bổ sung song song có trần thời gian cứng để BindToClose không bao giờ vượt 30s của Roblox.
+function DataManager.RetryShutdownPlayers(players: { Player }, budgetSec: number?): { [number]: boolean }
+	local recovered: { [number]: boolean } = {}
+	if #players == 0 then
+		return recovered
+	end
+	local budget = if budgetSec and budgetSec > 0 then budgetSec else ShutdownPolicy.RETRY_SAVE_BUDGET_SEC
+	local remaining = #players
+	for _, plr in ipairs(players) do
+		local uid = plr.UserId
+		if releasedCleanly[uid] == true then
+			recovered[uid] = true
+			remaining -= 1
+		else
+			task.spawn(function()
+				local ok = DataManager.SavePlayer(plr, true)
+				if ok or releasedCleanly[uid] == true then
+					recovered[uid] = true
+				end
+				remaining -= 1
+			end)
+		end
+	end
+	local deadline = os.clock() + budget
+	while remaining > 0 and os.clock() < deadline do
+		task.wait(0.05)
+	end
+	return recovered
 end
 
 function DataManager.Init()
@@ -5295,7 +5517,7 @@ return DataManager
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="14">
+      <Item class="ModuleScript" referent="15">
         <Properties>
           <string name="Name">GlobalLeaderboardManager</string>
           <string name="Source"><![CDATA[--!strict
@@ -5635,7 +5857,7 @@ return GlobalLeaderboardManager
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Script" referent="15">
+      <Item class="Script" referent="16">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -6426,7 +6648,7 @@ print(
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="16">
+      <Item class="ModuleScript" referent="17">
         <Properties>
           <string name="Name">MonetizationService</string>
           <string name="Source"><![CDATA[--!strict
@@ -7013,7 +7235,7 @@ return MonetizationService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="17">
+      <Item class="ModuleScript" referent="18">
         <Properties>
           <string name="Name">ShiftQueueManager</string>
           <string name="Source"><![CDATA[--!strict
@@ -7479,7 +7701,7 @@ return ShiftQueueManager
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="18">
+      <Item class="ModuleScript" referent="19">
         <Properties>
           <string name="Name">SoftShutdownManager</string>
           <string name="Source"><![CDATA[--!strict
@@ -7493,6 +7715,7 @@ local TeleportService = game:GetService("TeleportService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RemotesInit = require(Shared:WaitForChild("RemotesInit"))
+local ShutdownPolicy = require(Shared:WaitForChild("ShutdownPolicy"))
 local DataManager = require(script.Parent:WaitForChild("DataManager"))
 
 local SoftShutdownManager = {}
@@ -7500,16 +7723,16 @@ local SoftShutdownManager = {}
 local initialized = false
 local isHoldingServer = false
 
-local function returnPlayerToFreshServer(player: Player)
+local function returnPlayerToFreshServer(player: Player, lockPending: boolean)
 	if player.Parent ~= Players then
 		return
 	end
 	RemotesInit.GetEvent("ShiftAlertBanner"):FireClient(
 		player,
-		{ Key = "SoftShutdownReturning", Args = {} },
+		{ Key = if lockPending then "SoftShutdownPendingLock" else "SoftShutdownReturning", Args = {} },
 		Color3.fromRGB(115, 235, 255)
 	)
-	task.wait(4.0)
+	task.wait(ShutdownPolicy.holdDelaySeconds(lockPending))
 	if player.Parent ~= Players then
 		return
 	end
@@ -7537,7 +7760,8 @@ local function inspectHoldingArrival(player: Player)
 		local tdMap = (td :: unknown) :: { [string]: unknown }
 		if tdMap.IsSoftShutdownHolding == true then
 			isHoldingServer = true
-			task.spawn(returnPlayerToFreshServer, player)
+			local lockPending = tdMap.LockPending == true
+			task.spawn(returnPlayerToFreshServer, player, lockPending)
 		end
 	end
 end
@@ -7568,27 +7792,102 @@ function SoftShutdownManager.Init()
 			Color3.fromRGB(115, 235, 255)
 		)
 
-		-- Bắt buộc lưu và nhả SessionLock TRƯỚC khi chuyển người chơi sang phòng mới để tránh kẹt khóa 300s
-		DataManager.SaveAllForShutdown()
+		-- Bắt buộc lưu và nhả SessionLock TRƯỚC khi chuyển người chơi sang phòng mới (single-flight, tổng ngân sách <= 22s < 30s Roblox)
+		local saveReport = DataManager.SaveAllForShutdown(ShutdownPolicy.PRIMARY_SAVE_BUDGET_SEC)
 
 		-- Lấy lại danh sách người chơi còn trong phòng sau khi SaveAllForShutdown() yield để tránh TeleportAsync lỗi do player đã thoát
 		local activePlayers = Players:GetPlayers()
 		if #activePlayers == 0 then
 			return
 		end
+		local byId: { [number]: Player } = {}
+		local activeIds: { number } = {}
+		for _, plr in ipairs(activePlayers) do
+			byId[plr.UserId] = plr
+			table.insert(activeIds, plr.UserId)
+		end
 
-		local ok, err = pcall(function()
-			local accessCode = TeleportService:ReserveServer(game.PlaceId)
-			local options = Instance.new("TeleportOptions")
-			local mutableOptions = (options :: unknown) :: { ReservedServerAccessCode: string }
-			mutableOptions.ReservedServerAccessCode = accessCode
-			options:SetTeleportData({ IsSoftShutdownHolding = true })
-			TeleportService:TeleportAsync(game.PlaceId, activePlayers, options)
-		end)
-		if not ok then
-			warn("[SoftShutdownManager] Loi ReserveServer/TeleportAsync khi dong server: " .. tostring(err))
+		local plan = ShutdownPolicy.planTeleport(activeIds, saveReport)
+		-- Thử lưu chốt song song có trần cứng 4s cho những người chưa lưu xong (không bao giờ kéo dài vượt hạn 30s)
+		if #plan.delayedIds > 0 then
+			warn("[SoftShutdownManager] Con " .. tostring(#plan.delayedIds) .. " ho so chua xac nhan luu xong; thu luu song song toi da 4s truoc khi chuyen phong.")
+			local retryTargets: { Player } = {}
+			for _, uid in ipairs(plan.delayedIds) do
+				local plr = byId[uid]
+				if plr and plr.Parent == Players then
+					table.insert(retryTargets, plr)
+				end
+			end
+			local recovered = DataManager.RetryShutdownPlayers(retryTargets, ShutdownPolicy.RETRY_SAVE_BUDGET_SEC)
+			for uid, ok in pairs(recovered) do
+				if ok then
+					saveReport.saved[uid] = true
+					saveReport.failed[uid] = nil
+					saveReport.pending[uid] = nil
+				end
+			end
+			local refreshedIds: { number } = {}
+			for _, plr in ipairs(Players:GetPlayers()) do
+				byId[plr.UserId] = plr
+				table.insert(refreshedIds, plr.UserId)
+			end
+			plan = ShutdownPolicy.planTeleport(refreshedIds, saveReport)
+		end
+
+		local readyPlayers: { Player } = {}
+		for _, uid in ipairs(plan.readyIds) do
+			local plr = byId[uid]
+			if plr and plr.Parent == Players then
+				table.insert(readyPlayers, plr)
+			end
+		end
+		local delayedPlayers: { Player } = {}
+		for _, uid in ipairs(plan.delayedIds) do
+			local plr = byId[uid]
+			if plr and plr.Parent == Players then
+				table.insert(delayedPlayers, plr)
+			end
+		end
+		if #readyPlayers == 0 and #delayedPlayers == 0 then
 			return
 		end
+
+		local okReserve, accessCodeOrErr = pcall(function()
+			return TeleportService:ReserveServer(game.PlaceId)
+		end)
+		if not okReserve or type(accessCodeOrErr) ~= "string" then
+			warn("[SoftShutdownManager] Loi ReserveServer khi dong server: " .. tostring(accessCodeOrErr))
+			return
+		end
+		local accessCode = accessCodeOrErr :: string
+
+		local function teleportBatch(batch: { Player }, lockPending: boolean)
+			if #batch == 0 then
+				return
+			end
+			if lockPending then
+				for _, plr in ipairs(batch) do
+					RemotesInit.GetEvent("ShiftAlertBanner"):FireClient(
+						plr,
+						{ Key = "SoftShutdownPendingLock", Args = {} },
+						Color3.fromRGB(255, 200, 95)
+					)
+				end
+			end
+			local okTp, tpErr = pcall(function()
+				local options = Instance.new("TeleportOptions")
+				local mutableOptions = (options :: unknown) :: { ReservedServerAccessCode: string }
+				mutableOptions.ReservedServerAccessCode = accessCode
+				options:SetTeleportData({ IsSoftShutdownHolding = true, LockPending = lockPending })
+				TeleportService:TeleportAsync(game.PlaceId, batch, options)
+			end)
+			if not okTp then
+				warn("[SoftShutdownManager] Loi TeleportAsync khi dong server: " .. tostring(tpErr))
+			end
+		end
+
+		teleportBatch(readyPlayers, false)
+		teleportBatch(delayedPlayers, true)
 
 		local deadline = os.clock() + 6.0
 		while #Players:GetPlayers() > 0 and os.clock() < deadline do
@@ -7601,7 +7900,7 @@ return SoftShutdownManager
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="20">
         <Properties>
           <string name="Name">StaffHealthManager</string>
           <string name="Source"><![CDATA[--!strict
@@ -7935,7 +8234,7 @@ return StaffHealthManager
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="21">
         <Properties>
           <string name="Name">StoreBuilder</string>
           <string name="Source"><![CDATA[--!strict
@@ -9960,7 +10259,7 @@ return StoreBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="21">
+      <Item class="ModuleScript" referent="22">
         <Properties>
           <string name="Name">StudioQAService</string>
           <string name="Source"><![CDATA[--!strict
@@ -10072,7 +10371,7 @@ return StudioQAService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="22">
+      <Item class="ModuleScript" referent="23">
         <Properties>
           <string name="Name">TaskManager</string>
           <string name="Source"><![CDATA[--!strict
@@ -10245,19 +10544,19 @@ return TaskManager
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="23">
+  <Item class="StarterPlayer" referent="24">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="24">
+    <Item class="StarterPlayerScripts" referent="25">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="25">
+      <Item class="Folder" referent="26">
         <Properties>
           <string name="Name">Client</string>
         </Properties>
-        <Item class="LocalScript" referent="26">
+        <Item class="LocalScript" referent="27">
           <Properties>
             <string name="Name">FlashlightAndHorrorFX</string>
             <string name="Source"><![CDATA[--!strict
@@ -10748,7 +11047,7 @@ end)
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="27">
+        <Item class="ModuleScript" referent="28">
           <Properties>
             <string name="Name">HudLayout</string>
             <string name="Source"><![CDATA[--!strict
@@ -10840,7 +11139,7 @@ return HudLayout
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="28">
+        <Item class="LocalScript" referent="29">
           <Properties>
             <string name="Name">ShiftHUD</string>
             <string name="Source"><![CDATA[--!strict
@@ -14355,7 +14654,7 @@ end)
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="29">
+        <Item class="ModuleScript" referent="30">
           <Properties>
             <string name="Name">WaypointController</string>
             <string name="Source"><![CDATA[--!strict
@@ -14547,7 +14846,7 @@ return WaypointController
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="30">
+  <Item class="Workspace" referent="31">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>

@@ -401,6 +401,7 @@ local BANNER_TEMPLATES: { [string]: { [string]: string } } = {
 		QueueTeleportFail = "Không thể chuyển phòng ca trực lúc này, vui lòng bước vào hàng chờ lại!",
 		QueueStartedStudio = "%s: Đã nhận ca trực tại siêu thị (Chế độ Studio/Tại chỗ)!",
 		SoftShutdownIncoming = "MÁY CHỦ ĐANG CẬP NHẬT BẢN MỚI! Đang tự động chuyển đội sang phòng mới (không mất dữ liệu)...",
+		SoftShutdownPendingLock = "Đang đồng bộ nốt hồ sơ cũ trước khi vào máy chủ mới (vui lòng chờ vài giây)...",
 		SoftShutdownReturning = "Bản cập nhật mới đã sẵn sàng! Đang tự động đưa bạn vào máy chủ mới...",
 	},
 	en = {
@@ -464,6 +465,7 @@ local BANNER_TEMPLATES: { [string]: { [string]: string } } = {
 		QueueTeleportFail = "Could not transfer to a shift server right now, please re-enter the queue!",
 		QueueStartedStudio = "%s: Shift started inside the store (Studio / Local mode)!",
 		SoftShutdownIncoming = "SERVER UPDATING! Automatically transferring your squad to a fresh server (data safe)...",
+		SoftShutdownPendingLock = "Finalizing your saved profile before entering the new server (please wait a few seconds)...",
 		SoftShutdownReturning = "Update ready! Returning you to a brand-new server now...",
 	},
 }

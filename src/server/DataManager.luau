@@ -13,6 +13,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local ShutdownPolicy = require(Shared:WaitForChild("ShutdownPolicy"))
 
 local AnalyticsTracker = require(script.Parent:WaitForChild("AnalyticsTracker"))
 
@@ -91,6 +92,9 @@ local lastSaveSuccess: { [Player]: boolean } = {}
 local closingPlayers: { [Player]: boolean } = {}
 local loadingPlayers: { [Player]: boolean } = {}
 local lockOwned: { [Player]: boolean } = {}
+local releasedCleanly: { [number]: boolean } = {}
+local shutdownInFlight = false
+local lastShutdownReport: ShutdownPolicy.ShutdownSaveReport? = nil
 local activeSaves = 0
 
 local function defaultProfile(loadedOk: boolean): StaffProfile
@@ -170,10 +174,11 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 	local key = "Staff_" .. tostring(player.UserId)
 	loadingPlayers[player] = true
 	lockOwned[player] = false
+	releasedCleanly[player.UserId] = nil
 
 	if store then
 		local storeRef: GlobalDataStore = store
-		for _ = 1, 3 do
+		for attempt = 1, 5 do
 			local rawLoaded: unknown = nil
 			local lockBusy = false
 			local ok = pcall(function()
@@ -311,7 +316,10 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 				end
 				break
 			end
-			task.wait(0.4)
+			if player.Parent ~= Players then
+				break
+			end
+			task.wait(ShutdownPolicy.loadRetryDelay(attempt))
 		end
 	end
 
@@ -362,6 +370,9 @@ end
 
 function DataManager.SavePlayer(player: Player, releaseLock: boolean?): boolean
 	local prof = profiles[player]
+	if releaseLock == true and releasedCleanly[player.UserId] == true then
+		return true
+	end
 	if not prof or not store then
 		return true
 	end
@@ -558,6 +569,7 @@ function DataManager.SavePlayer(player: Player, releaseLock: boolean?): boolean
 				finalOk = true
 				if shouldRelease then
 					lockOwned[player] = false
+					releasedCleanly[player.UserId] = true
 					curProf.SessionLock = nil
 				end
 				break
@@ -933,7 +945,33 @@ function DataManager.CleanupPlayer(player: Player)
 	end
 end
 
-function DataManager.SaveAllForShutdown()
+function DataManager.SaveAllForShutdown(budgetSec: number?): ShutdownPolicy.ShutdownSaveReport
+	local budget = if budgetSec and budgetSec > 0
+		then budgetSec
+		else (if RunService:IsStudio() then 1.5 else ShutdownPolicy.PRIMARY_SAVE_BUDGET_SEC)
+
+	-- Single-flight: cả DataManager BindToClose và SoftShutdownManager BindToClose chia sẻ đúng 1 lượt lưu shutdown.
+	if shutdownInFlight then
+		local waitUntil = os.clock() + budget
+		while shutdownInFlight and os.clock() < waitUntil do
+			task.wait(0.05)
+		end
+		if lastShutdownReport then
+			return lastShutdownReport
+		end
+	elseif lastShutdownReport then
+		local existing = lastShutdownReport
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if releasedCleanly[plr.UserId] == true then
+				existing.saved[plr.UserId] = true
+				existing.failed[plr.UserId] = nil
+				existing.pending[plr.UserId] = nil
+			end
+		end
+		return existing
+	end
+
+	shutdownInFlight = true
 	local targets: { Player } = {}
 	local seenIds: { [number]: boolean } = {}
 	for _, plr in ipairs(Players:GetPlayers()) do
@@ -946,17 +984,90 @@ function DataManager.SaveAllForShutdown()
 			table.insert(targets, plr)
 		end
 	end
+	local saved: { [number]: boolean } = {}
+	local failed: { [number]: boolean } = {}
+	local pending: { [number]: boolean } = {}
+	local finished: { [number]: boolean } = {}
 	local remaining = #targets
 	for _, plr in ipairs(targets) do
-		task.spawn(function()
-			DataManager.SavePlayer(plr, true)
+		local uid = plr.UserId
+		if releasedCleanly[uid] == true then
+			finished[uid] = true
+			saved[uid] = true
 			remaining -= 1
-		end)
+		else
+			task.spawn(function()
+				local ok = DataManager.SavePlayer(plr, true)
+				finished[uid] = true
+				if ok or releasedCleanly[uid] == true then
+					saved[uid] = true
+				else
+					failed[uid] = true
+				end
+				remaining -= 1
+			end)
+		end
 	end
-	local deadline = os.clock() + (if RunService:IsStudio() then 1.5 else 10.0)
+	local deadline = os.clock() + budget
 	while (remaining > 0 or activeSaves > 0) and os.clock() < deadline do
 		task.wait(0.1)
 	end
+	local pendingCount = 0
+	for _, plr in ipairs(targets) do
+		local uid = plr.UserId
+		if releasedCleanly[uid] == true then
+			saved[uid] = true
+			failed[uid] = nil
+			pending[uid] = nil
+		elseif not finished[uid] then
+			pending[uid] = true
+			pendingCount += 1
+		elseif failed[uid] then
+			pendingCount += 1
+		end
+	end
+	if pendingCount > 0 then
+		warn("[DataManager] SaveAllForShutdown het han/chua xac nhan " .. tostring(pendingCount) .. " ho so.")
+	end
+	local report: ShutdownPolicy.ShutdownSaveReport = {
+		saved = saved,
+		failed = failed,
+		pending = pending,
+		pendingCount = pendingCount,
+	}
+	lastShutdownReport = report
+	shutdownInFlight = false
+	return report
+end
+
+-- Thử lưu bổ sung song song có trần thời gian cứng để BindToClose không bao giờ vượt 30s của Roblox.
+function DataManager.RetryShutdownPlayers(players: { Player }, budgetSec: number?): { [number]: boolean }
+	local recovered: { [number]: boolean } = {}
+	if #players == 0 then
+		return recovered
+	end
+	local budget = if budgetSec and budgetSec > 0 then budgetSec else ShutdownPolicy.RETRY_SAVE_BUDGET_SEC
+	local remaining = #players
+	for _, plr in ipairs(players) do
+		local uid = plr.UserId
+		if releasedCleanly[uid] == true then
+			recovered[uid] = true
+			remaining -= 1
+		else
+			task.spawn(function()
+				local ok = DataManager.SavePlayer(plr, true)
+				if ok or releasedCleanly[uid] == true then
+					recovered[uid] = true
+				end
+				remaining -= 1
+			end)
+		end
+	end
+	local deadline = os.clock() + budget
+	while remaining > 0 and os.clock() < deadline do
+		task.wait(0.05)
+	end
+	return recovered
 end
 
 function DataManager.Init()
