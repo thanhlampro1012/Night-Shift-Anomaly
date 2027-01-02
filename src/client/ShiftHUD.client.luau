@@ -1629,20 +1629,88 @@ btnBgmUp.Parent = bgmRow
 roundCorner(btnBgmUp, 7)
 
 local btnCameraShake = makeSettingsToggleBtn(140, L("BtnShakeOn"), Color3.fromRGB(48, 66, 86))
-local btnLowSpec = makeSettingsToggleBtn(188, L("SettingLowSpecOff"), Color3.fromRGB(52, 58, 72))
+
+local graphicsRow = Instance.new("Frame")
+graphicsRow.Name = "GraphicsQualityRow"
+graphicsRow.Position = UDim2.fromOffset(14, 188)
+graphicsRow.Size = UDim2.new(1, -28, 0, 38)
+graphicsRow.BackgroundColor3 = Color3.fromRGB(24, 30, 40)
+graphicsRow.ZIndex = 11
+graphicsRow.Parent = settingsModal
+roundCorner(graphicsRow, 8)
+
+local graphicsLabel = Instance.new("TextLabel")
+graphicsLabel.Position = UDim2.fromOffset(12, 0)
+graphicsLabel.Size = UDim2.new(1, -284, 1, 0)
+graphicsLabel.BackgroundTransparency = 1
+graphicsLabel.Font = Enum.Font.GothamBold
+graphicsLabel.TextSize = 12
+graphicsLabel.TextXAlignment = Enum.TextXAlignment.Left
+graphicsLabel.TextTruncate = Enum.TextTruncate.AtEnd
+graphicsLabel.TextColor3 = Color3.fromRGB(230, 242, 255)
+graphicsLabel.Text = L("SettingGraphicsLabel")
+graphicsLabel.ZIndex = 12
+graphicsLabel.Parent = graphicsRow
+
+local function makeGraphicsLevelBtn(name: string, rightOffset: number, width: number, text: string): TextButton
+	local b = Instance.new("TextButton")
+	b.Name = name
+	b.AnchorPoint = Vector2.new(1, 0.5)
+	b.Position = UDim2.new(1, rightOffset, 0.5, 0)
+	b.Size = UDim2.fromOffset(width, 28)
+	b.BackgroundColor3 = Color3.fromRGB(52, 58, 72)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 11
+	b.TextColor3 = Color3.fromRGB(185, 198, 215)
+	b.Text = text
+	b.ZIndex = 12
+	b.Parent = graphicsRow
+	roundCorner(b, 7)
+	return b
+end
+
+local btnGfxLow = makeGraphicsLevelBtn("GraphicsLowBtn", -190, 76, L("GraphicsLow"))
+local btnGfxMed = makeGraphicsLevelBtn("GraphicsMedBtn", -90, 94, L("GraphicsMedium"))
+local btnGfxHigh = makeGraphicsLevelBtn("GraphicsHighBtn", -8, 76, L("GraphicsHigh"))
+
 local btnLanguage = makeSettingsToggleBtn(236, L("LangBtn"), Color3.fromRGB(42, 82, 118))
 
 local sfxVolumeVal = 1.0
 local bgmVolumeVal = 0.7
+local graphicsQualityVal = 2
 local lowSpecVal = false
+local lastSettingsPushClock = 0
+local pendingSettingsPushSeq = 0
 
-local function pushSettingsToServer()
+local function sendSettingsPayloadNow()
+	lastSettingsPushClock = os.clock()
 	RemotesInit.GetEvent("UpdateSettingsRequest"):FireServer({
 		SfxVolume = sfxVolumeVal,
 		CameraShake = localPlayer:GetAttribute("CameraShakeEnabled") ~= false,
 		LowSpecMode = lowSpecVal,
+		GraphicsQuality = graphicsQualityVal,
 		Language = currentLang,
 	})
+end
+
+local function pushSettingsToServer()
+	pendingSettingsPushSeq += 1
+	local seq = pendingSettingsPushSeq
+	local elapsed = os.clock() - lastSettingsPushClock
+	if elapsed >= 0.5 then
+		sendSettingsPayloadNow()
+	else
+		task.delay(0.52 - elapsed, function()
+			if pendingSettingsPushSeq == seq then
+				sendSettingsPayloadNow()
+			end
+		end)
+	end
+end
+
+local function styleGraphicsBtn(btn: TextButton, selected: boolean, activeColor: Color3)
+	btn.BackgroundColor3 = if selected then activeColor else Color3.fromRGB(52, 58, 72)
+	btn.TextColor3 = if selected then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(185, 198, 215)
 end
 
 local function refreshSettingsButtons()
@@ -1653,8 +1721,13 @@ local function refreshSettingsButtons()
 	local shakeOn = localPlayer:GetAttribute("CameraShakeEnabled") ~= false
 	btnCameraShake.Text = if shakeOn then L("BtnShakeOn") else L("BtnShakeOff")
 	btnCameraShake.BackgroundColor3 = if shakeOn then Color3.fromRGB(48, 78, 96) else Color3.fromRGB(46, 50, 62)
-	btnLowSpec.Text = if lowSpecVal then L("SettingLowSpecOn") else L("SettingLowSpecOff")
-	btnLowSpec.BackgroundColor3 = if lowSpecVal then Color3.fromRGB(40, 138, 92) else Color3.fromRGB(52, 58, 72)
+	graphicsLabel.Text = L("SettingGraphicsLabel")
+	btnGfxLow.Text = L("GraphicsLow")
+	btnGfxMed.Text = L("GraphicsMedium")
+	btnGfxHigh.Text = L("GraphicsHigh")
+	styleGraphicsBtn(btnGfxLow, graphicsQualityVal == 1, Color3.fromRGB(40, 145, 98))
+	styleGraphicsBtn(btnGfxMed, graphicsQualityVal == 2, Color3.fromRGB(45, 130, 185))
+	styleGraphicsBtn(btnGfxHigh, graphicsQualityVal == 3, Color3.fromRGB(185, 120, 38))
 	btnLanguage.Text = L("LangBtn")
 end
 
@@ -1684,11 +1757,31 @@ btnBgmUp.Activated:Connect(function()
 	refreshSettingsButtons()
 end)
 
-btnLowSpec.Activated:Connect(function()
-	lowSpecVal = not lowSpecVal
+local function setGraphicsQuality(level: number)
+	if level ~= 1 and level ~= 2 and level ~= 3 then
+		return
+	end
+	if graphicsQualityVal == level then
+		return
+	end
+	graphicsQualityVal = level
+	lowSpecVal = level == 1
+	localPlayer:SetAttribute("GraphicsQuality", graphicsQualityVal)
 	localPlayer:SetAttribute("LowSpecMode", lowSpecVal)
 	refreshSettingsButtons()
 	pushSettingsToServer()
+end
+
+btnGfxLow.Activated:Connect(function()
+	setGraphicsQuality(1)
+end)
+
+btnGfxMed.Activated:Connect(function()
+	setGraphicsQuality(2)
+end)
+
+btnGfxHigh.Activated:Connect(function()
+	setGraphicsQuality(3)
 end)
 
 -- Modal 5 (CHỈ HIỆN TRONG ROBLOX STUDIO): Công cụ QA Test Nhanh 40 Dị Thường / Blackout / 03:00 AM / 06:00 AM
@@ -3097,8 +3190,18 @@ RemotesInit.GetEvent("PlayerPerksSync").OnClientEvent:Connect(function(perks: { 
 		if typeof(s.CameraShake) == "boolean" then
 			localPlayer:SetAttribute("CameraShakeEnabled", s.CameraShake)
 		end
-		if typeof(s.LowSpecMode) == "boolean" then
+		if typeof(s.GraphicsQuality) == "number" then
+			local gq = math.floor(s.GraphicsQuality + 0.5)
+			if gq == 1 or gq == 2 or gq == 3 then
+				graphicsQualityVal = gq
+				lowSpecVal = gq == 1
+				localPlayer:SetAttribute("GraphicsQuality", graphicsQualityVal)
+				localPlayer:SetAttribute("LowSpecMode", lowSpecVal)
+			end
+		elseif typeof(s.LowSpecMode) == "boolean" then
 			lowSpecVal = s.LowSpecMode
+			graphicsQualityVal = if lowSpecVal then 1 else 2
+			localPlayer:SetAttribute("GraphicsQuality", graphicsQualityVal)
 			localPlayer:SetAttribute("LowSpecMode", lowSpecVal)
 		end
 		if s.Language == "vi" or s.Language == "en" then

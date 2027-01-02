@@ -61,6 +61,7 @@ export type StaffProfile = {
 	SettingSfxVolume: number,
 	SettingCameraShake: boolean,
 	SettingLowSpecMode: boolean,
+	GraphicsQuality: number,
 	SettingLanguage: string,
 	OwnedFlashlightSkins: { [string]: boolean },
 	EquippedFlashlightSkin: string,
@@ -122,6 +123,7 @@ local function defaultProfile(loadedOk: boolean): StaffProfile
 		SettingSfxVolume = 1.0,
 		SettingCameraShake = true,
 		SettingLowSpecMode = false,
+		GraphicsQuality = 2,
 		SettingLanguage = "",
 		OwnedFlashlightSkins = { ClassicWarm = true },
 		EquippedFlashlightSkin = "ClassicWarm",
@@ -291,6 +293,16 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 					if type(saved.SettingLowSpecMode) == "boolean" then
 						prof.SettingLowSpecMode = saved.SettingLowSpecMode
 					end
+					if
+						type(saved.GraphicsQuality) == "number"
+						and saved.GraphicsQuality == saved.GraphicsQuality
+						and math.abs(saved.GraphicsQuality) < math.huge
+					then
+						prof.GraphicsQuality = math.clamp(math.floor(saved.GraphicsQuality + 0.5), 1, 3)
+						prof.SettingLowSpecMode = prof.GraphicsQuality == 1
+					elseif prof.SettingLowSpecMode then
+						prof.GraphicsQuality = 1
+					end
 					if type(saved.SettingLanguage) == "string" then
 						if saved.SettingLanguage == "vi" or saved.SettingLanguage == "en" then
 							prof.SettingLanguage = saved.SettingLanguage
@@ -437,6 +449,7 @@ function DataManager.SavePlayer(player: Player, releaseLock: boolean?): boolean
 			SettingSfxVolume = curProf.SettingSfxVolume,
 			SettingCameraShake = curProf.SettingCameraShake,
 			SettingLowSpecMode = curProf.SettingLowSpecMode,
+			GraphicsQuality = curProf.GraphicsQuality,
 			SettingLanguage = curProf.SettingLanguage,
 			OwnedFlashlightSkins = curProf.OwnedFlashlightSkins,
 			EquippedFlashlightSkin = curProf.EquippedFlashlightSkin,

@@ -65,6 +65,7 @@ function MonetizationService.SyncPerksToClient(player: Player)
 			SfxVolume = prof.SettingSfxVolume,
 			CameraShake = prof.SettingCameraShake,
 			LowSpecMode = prof.SettingLowSpecMode,
+			GraphicsQuality = prof.GraphicsQuality,
 			Language = prof.SettingLanguage,
 		},
 	})
@@ -211,7 +212,7 @@ function MonetizationService.Init()
 		)
 	end)
 
-	-- Lưu tùy chọn cài đặt người chơi (Âm lượng SFX, Rung Cam, Chế độ Máy yếu Low-Spec, Ngôn ngữ VI/EN)
+	-- Lưu tùy chọn cài đặt người chơi (Âm lượng SFX, Rung Cam, 3 Mức Đồ Họa 1..3, Ngôn ngữ VI/EN)
 	RemotesInit.GetEvent("UpdateSettingsRequest").OnServerEvent:Connect(function(player: Player, payload: unknown)
 		local now = os.clock()
 		if lastSettingsClock[player] and (now - lastSettingsClock[player]) < 0.45 then
@@ -239,8 +240,25 @@ function MonetizationService.Init()
 			prof.SettingCameraShake = settingsTbl.CameraShake
 			changed = true
 		end
-		if typeof(settingsTbl.LowSpecMode) == "boolean" and prof.SettingLowSpecMode ~= settingsTbl.LowSpecMode then
+		local graphicsProvided = false
+		if typeof(settingsTbl.GraphicsQuality) == "number" then
+			local gq = settingsTbl.GraphicsQuality
+			if gq == 1 or gq == 2 or gq == 3 then
+				graphicsProvided = true
+				if prof.GraphicsQuality ~= gq then
+					prof.GraphicsQuality = gq
+					changed = true
+				end
+				local wantLowSpec = gq == 1
+				if prof.SettingLowSpecMode ~= wantLowSpec then
+					prof.SettingLowSpecMode = wantLowSpec
+					changed = true
+				end
+			end
+		end
+		if not graphicsProvided and typeof(settingsTbl.LowSpecMode) == "boolean" and prof.SettingLowSpecMode ~= settingsTbl.LowSpecMode then
 			prof.SettingLowSpecMode = settingsTbl.LowSpecMode
+			prof.GraphicsQuality = if settingsTbl.LowSpecMode then 1 else 2
 			changed = true
 		end
 		if typeof(settingsTbl.Language) == "string" then

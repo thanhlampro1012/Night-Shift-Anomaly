@@ -22,7 +22,7 @@ local REMOTE_NAMES = {
 	"ClaimDailyQuestRequest", -- Client -> Server: Nhận thưởng Nhiệm Vụ Ngày đã hoàn thành
 	"VoteDifficultyRequest", -- Client -> Server: Bỏ phiếu chế độ Ca Thường / Ca Tăng Ca (Nightmare)
 	"TeamPingRequest", -- Client -> Server: Ping tín hiệu đồng đội 1 chạm (Dị thường / Cứu tôi / Về Tủ Sắt)
-	"UpdateSettingsRequest", -- Client -> Server: Lưu cài đặt cá nhân (Âm lượng SFX, Rung Cam, Low-Spec, Ngôn ngữ)
+	"UpdateSettingsRequest", -- Client -> Server: Lưu cài đặt cá nhân (Âm lượng SFX, Rung Cam, Đồ họa 1-3, Ngôn ngữ)
 	"FlashlightSkinRequest", -- Client -> Server: Mua hoặc trang bị Skin màu ánh đèn pin bằng Lương Đêm
 	"StudioQACommandRequest", -- Client -> Server (CHỈ HOẠT ĐỘNG TRONG STUDIO): Lệnh test nhanh QA
 }

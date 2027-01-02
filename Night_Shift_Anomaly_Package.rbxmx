@@ -208,6 +208,10 @@ local STRINGS: { [string]: { [string]: string } } = {
 		SettingSfxFmt = "ÂM LƯỢNG SFX: %d%%",
 		SettingLowSpecOn = "CHẾ ĐỘ MÁY YẾU (LOW-SPEC): BẬT",
 		SettingLowSpecOff = "CHẾ ĐỘ MÁY YẾU (LOW-SPEC): TẮT",
+		SettingGraphicsLabel = "ĐỒ HỌA:",
+		GraphicsLow = "THẤP",
+		GraphicsMedium = "TRUNG BÌNH",
+		GraphicsHigh = "CAO",
 		SkinSectionTitle = "SKIN MÀU ÁNH ĐÈN PIN (THẨM MỸ - LƯƠNG ĐÊM)",
 		SkinEquipped = "ĐANG DÙNG",
 		SkinEquip = "TRANG BỊ",
@@ -355,6 +359,10 @@ local STRINGS: { [string]: { [string]: string } } = {
 		WpCctv3D = "📺 CCTV MONITOR",
 		SettingLowSpecOn = "LOW-SPEC MOBILE MODE: ON",
 		SettingLowSpecOff = "LOW-SPEC MOBILE MODE: OFF",
+		SettingGraphicsLabel = "GRAPHICS:",
+		GraphicsLow = "LOW",
+		GraphicsMedium = "MEDIUM",
+		GraphicsHigh = "HIGH",
 		SkinSectionTitle = "FLASHLIGHT BEAM SKINS (COSMETIC - NIGHT PAY)",
 		SkinEquipped = "EQUIPPED",
 		SkinEquip = "EQUIP",
@@ -1818,7 +1826,7 @@ local REMOTE_NAMES = {
 	"ClaimDailyQuestRequest", -- Client -> Server: Nhận thưởng Nhiệm Vụ Ngày đã hoàn thành
 	"VoteDifficultyRequest", -- Client -> Server: Bỏ phiếu chế độ Ca Thường / Ca Tăng Ca (Nightmare)
 	"TeamPingRequest", -- Client -> Server: Ping tín hiệu đồng đội 1 chạm (Dị thường / Cứu tôi / Về Tủ Sắt)
-	"UpdateSettingsRequest", -- Client -> Server: Lưu cài đặt cá nhân (Âm lượng SFX, Rung Cam, Low-Spec, Ngôn ngữ)
+	"UpdateSettingsRequest", -- Client -> Server: Lưu cài đặt cá nhân (Âm lượng SFX, Rung Cam, Đồ họa 1-3, Ngôn ngữ)
 	"FlashlightSkinRequest", -- Client -> Server: Mua hoặc trang bị Skin màu ánh đèn pin bằng Lương Đêm
 	"StudioQACommandRequest", -- Client -> Server (CHỈ HOẠT ĐỘNG TRONG STUDIO): Lệnh test nhanh QA
 }
@@ -5024,6 +5032,7 @@ export type StaffProfile = {
 	SettingSfxVolume: number,
 	SettingCameraShake: boolean,
 	SettingLowSpecMode: boolean,
+	GraphicsQuality: number,
 	SettingLanguage: string,
 	OwnedFlashlightSkins: { [string]: boolean },
 	EquippedFlashlightSkin: string,
@@ -5085,6 +5094,7 @@ local function defaultProfile(loadedOk: boolean): StaffProfile
 		SettingSfxVolume = 1.0,
 		SettingCameraShake = true,
 		SettingLowSpecMode = false,
+		GraphicsQuality = 2,
 		SettingLanguage = "",
 		OwnedFlashlightSkins = { ClassicWarm = true },
 		EquippedFlashlightSkin = "ClassicWarm",
@@ -5254,6 +5264,16 @@ function DataManager.LoadPlayer(player: Player): StaffProfile?
 					if type(saved.SettingLowSpecMode) == "boolean" then
 						prof.SettingLowSpecMode = saved.SettingLowSpecMode
 					end
+					if
+						type(saved.GraphicsQuality) == "number"
+						and saved.GraphicsQuality == saved.GraphicsQuality
+						and math.abs(saved.GraphicsQuality) < math.huge
+					then
+						prof.GraphicsQuality = math.clamp(math.floor(saved.GraphicsQuality + 0.5), 1, 3)
+						prof.SettingLowSpecMode = prof.GraphicsQuality == 1
+					elseif prof.SettingLowSpecMode then
+						prof.GraphicsQuality = 1
+					end
 					if type(saved.SettingLanguage) == "string" then
 						if saved.SettingLanguage == "vi" or saved.SettingLanguage == "en" then
 							prof.SettingLanguage = saved.SettingLanguage
@@ -5400,6 +5420,7 @@ function DataManager.SavePlayer(player: Player, releaseLock: boolean?): boolean
 			SettingSfxVolume = curProf.SettingSfxVolume,
 			SettingCameraShake = curProf.SettingCameraShake,
 			SettingLowSpecMode = curProf.SettingLowSpecMode,
+			GraphicsQuality = curProf.GraphicsQuality,
 			SettingLanguage = curProf.SettingLanguage,
 			OwnedFlashlightSkins = curProf.OwnedFlashlightSkins,
 			EquippedFlashlightSkin = curProf.EquippedFlashlightSkin,
@@ -6914,6 +6935,7 @@ function MonetizationService.SyncPerksToClient(player: Player)
 			SfxVolume = prof.SettingSfxVolume,
 			CameraShake = prof.SettingCameraShake,
 			LowSpecMode = prof.SettingLowSpecMode,
+			GraphicsQuality = prof.GraphicsQuality,
 			Language = prof.SettingLanguage,
 		},
 	})
@@ -7060,7 +7082,7 @@ function MonetizationService.Init()
 		)
 	end)
 
-	-- Lưu tùy chọn cài đặt người chơi (Âm lượng SFX, Rung Cam, Chế độ Máy yếu Low-Spec, Ngôn ngữ VI/EN)
+	-- Lưu tùy chọn cài đặt người chơi (Âm lượng SFX, Rung Cam, 3 Mức Đồ Họa 1..3, Ngôn ngữ VI/EN)
 	RemotesInit.GetEvent("UpdateSettingsRequest").OnServerEvent:Connect(function(player: Player, payload: unknown)
 		local now = os.clock()
 		if lastSettingsClock[player] and (now - lastSettingsClock[player]) < 0.45 then
@@ -7088,8 +7110,25 @@ function MonetizationService.Init()
 			prof.SettingCameraShake = settingsTbl.CameraShake
 			changed = true
 		end
-		if typeof(settingsTbl.LowSpecMode) == "boolean" and prof.SettingLowSpecMode ~= settingsTbl.LowSpecMode then
+		local graphicsProvided = false
+		if typeof(settingsTbl.GraphicsQuality) == "number" then
+			local gq = settingsTbl.GraphicsQuality
+			if gq == 1 or gq == 2 or gq == 3 then
+				graphicsProvided = true
+				if prof.GraphicsQuality ~= gq then
+					prof.GraphicsQuality = gq
+					changed = true
+				end
+				local wantLowSpec = gq == 1
+				if prof.SettingLowSpecMode ~= wantLowSpec then
+					prof.SettingLowSpecMode = wantLowSpec
+					changed = true
+				end
+			end
+		end
+		if not graphicsProvided and typeof(settingsTbl.LowSpecMode) == "boolean" and prof.SettingLowSpecMode ~= settingsTbl.LowSpecMode then
 			prof.SettingLowSpecMode = settingsTbl.LowSpecMode
+			prof.GraphicsQuality = if settingsTbl.LowSpecMode then 1 else 2
 			changed = true
 		end
 		if typeof(settingsTbl.Language) == "string" then
@@ -11007,6 +11046,10 @@ end
 if localPlayer:GetAttribute("LowSpecMode") == nil then
 	localPlayer:SetAttribute("LowSpecMode", false)
 end
+if localPlayer:GetAttribute("GraphicsQuality") == nil then
+	local initLow = localPlayer:GetAttribute("LowSpecMode") == true
+	localPlayer:SetAttribute("GraphicsQuality", if initLow then 1 else 2)
+end
 
 local bgmGroup = Instance.new("SoundGroup")
 bgmGroup.Name = "NSA_BGM"
@@ -11092,38 +11135,111 @@ local function applyStoreAudioScale()
 	end
 end
 
-local function applyLowSpecDescendant(desc: Instance, lowSpec: boolean)
-	if desc:IsA("PointLight") then
-		if desc.Name == "DecorLight" or desc.Name == "LeaderboardDecorLight" then
-			desc.Enabled = not lowSpec
+local currentGraphicsQuality = 2
+local lastAppliedLightQuality = -1
+
+local function getGraphicsQuality(): number
+	local rawQ = localPlayer:GetAttribute("GraphicsQuality")
+	if typeof(rawQ) == "number" then
+		local q = math.floor(rawQ + 0.5)
+		if q == 1 or q == 2 or q == 3 then
+			return q
 		end
-	elseif desc:IsA("ParticleEmitter") then
-		if desc.Name == "NightRainParticles" then
-			desc.Enabled = not lowSpec
+	end
+	if localPlayer:GetAttribute("LowSpecMode") == true then
+		return 1
+	end
+	return 2
+end
+
+local function scaleParticleEmitter(pe: ParticleEmitter, quality: number)
+	local origRate = pe:GetAttribute("ClientOrigRate")
+	if typeof(origRate) ~= "number" then
+		pe:SetAttribute("ClientOrigRate", pe.Rate)
+		origRate = pe.Rate
+	end
+	local baseRate = origRate :: number
+	if quality == 1 then
+		if pe.Name == "NightRainParticles" then
+			pe.Rate = 0
+			pe.Enabled = false
+		else
+			local lowRate = math.floor(baseRate * 0.25)
+			pe.Rate = lowRate
+			pe.Enabled = lowRate > 0
 		end
+	elseif quality == 2 then
+		pe.Rate = math.max(1, math.floor(baseRate * 0.6))
+		pe.Enabled = true
+	else
+		pe.Rate = baseRate
+		pe.Enabled = true
 	end
 end
 
-local function applyLowSpecGraphics()
-	local lowSpec = localPlayer:GetAttribute("LowSpecMode") == true
-	Lighting.GlobalShadows = not lowSpec
-	spotLight.Shadows = not lowSpec
+local function applyGraphicsDescendant(desc: Instance, quality: number)
+	if desc:IsA("PointLight") then
+		if desc.Name == "DecorLight" or desc.Name == "LeaderboardDecorLight" or desc.Name == "QueueDecorLight" then
+			desc.Enabled = quality >= 2
+		end
+	elseif desc:IsA("ParticleEmitter") then
+		scaleParticleEmitter(desc, quality)
+	end
+end
+
+local function applyGraphicsQuality()
+	local quality = getGraphicsQuality()
+	currentGraphicsQuality = quality
+
+	-- 1 (Low): tat GlobalShadows & bong den pin nhung van giu den pin sang ro de soi di thuong
+	-- 2 (Medium): can bang, bat GlobalShadows, tat bong dong den pin, hieu ung vua phai
+	-- 3 (High): bat day du GlobalShadows, bong den pin, Bloom & hieu ung kinh di toi da
+	Lighting.GlobalShadows = quality >= 2
+	spotLight.Shadows = quality >= 3
+
 	local bloom = Lighting:FindFirstChild("NightShiftBloom")
 	if bloom and bloom:IsA("BloomEffect") then
-		bloom.Enabled = not lowSpec
+		if quality == 1 then
+			bloom.Enabled = false
+		elseif quality == 2 then
+			bloom.Enabled = true
+			bloom.Intensity = 0.18
+			bloom.Size = 14
+		else
+			bloom.Enabled = true
+			bloom.Intensity = 0.34
+			bloom.Size = 22
+		end
 	end
+
+	local cc = Lighting:FindFirstChildOfClass("ColorCorrectionEffect")
+	if cc then
+		if quality == 1 then
+			cc.Enabled = false
+		elseif quality == 2 then
+			cc.Enabled = true
+			cc.Contrast = 0.12
+			cc.Saturation = -0.10
+		else
+			cc.Enabled = true
+			cc.Contrast = 0.18
+			cc.Saturation = -0.16
+		end
+	end
+
 	local store = Workspace:FindFirstChild("ConvenienceStore")
-	local structure = if store then store:FindFirstChild("Structure") else nil
-	if structure then
-		for _, desc in ipairs(structure:GetDescendants()) do
-			applyLowSpecDescendant(desc, lowSpec)
+	if store then
+		for _, desc in ipairs(store:GetDescendants()) do
+			applyGraphicsDescendant(desc, quality)
 		end
 	end
 	local stalker = Workspace:FindFirstChild("NightShiftStalker")
-	local stalkerTorso = if stalker then stalker:FindFirstChild("StalkerTorso") else nil
-	local mist = if stalkerTorso then stalkerTorso:FindFirstChild("StalkerShadowMist") else nil
-	if mist and mist:IsA("ParticleEmitter") then
-		mist.Enabled = not lowSpec
+	if stalker then
+		for _, desc in ipairs(stalker:GetDescendants()) do
+			if desc:IsA("ParticleEmitter") then
+				scaleParticleEmitter(desc, quality)
+			end
+		end
 	end
 end
 
@@ -11137,7 +11253,8 @@ local function applyFlashlightSkinColor()
 end
 
 localPlayer:GetAttributeChangedSignal("SfxVolumeScale"):Connect(applyStoreAudioScale)
-localPlayer:GetAttributeChangedSignal("LowSpecMode"):Connect(applyLowSpecGraphics)
+localPlayer:GetAttributeChangedSignal("GraphicsQuality"):Connect(applyGraphicsQuality)
+localPlayer:GetAttributeChangedSignal("LowSpecMode"):Connect(applyGraphicsQuality)
 localPlayer:GetAttributeChangedSignal("FlashlightSkinId"):Connect(applyFlashlightSkinColor)
 localPlayer:GetAttributeChangedSignal("FlashlightOn"):Connect(function()
 	local rawScale = localPlayer:GetAttribute("SfxVolumeScale")
@@ -11149,25 +11266,31 @@ localPlayer:GetAttributeChangedSignal("FlashlightOn"):Connect(function()
 	end
 end)
 
+Lighting.ChildAdded:Connect(function(child: Instance)
+	if child:IsA("BloomEffect") or child:IsA("ColorCorrectionEffect") then
+		task.defer(applyGraphicsQuality)
+	end
+end)
+
 Workspace.ChildAdded:Connect(function(child: Instance)
 	if child.Name == "NightShiftStalker" then
 		task.defer(applyStoreAudioScale)
-		task.defer(applyLowSpecGraphics)
+		task.defer(applyGraphicsQuality)
 	end
 end)
+
+applyGraphicsQuality()
+applyFlashlightSkinColor()
 
 task.spawn(function()
 	local store = Workspace:WaitForChild("ConvenienceStore", 15)
 	if store then
-		local structure = store:WaitForChild("Structure", 10)
-		if structure then
-			structure.DescendantAdded:Connect(function(desc: Instance)
-				applyLowSpecDescendant(desc, localPlayer:GetAttribute("LowSpecMode") == true)
-			end)
-		end
+		store.DescendantAdded:Connect(function(desc: Instance)
+			applyGraphicsDescendant(desc, getGraphicsQuality())
+		end)
 	end
 	applyStoreAudioScale()
-	applyLowSpecGraphics()
+	applyGraphicsQuality()
 	applyFlashlightSkinColor()
 end)
 
@@ -11247,11 +11370,22 @@ RunService:BindToRenderStep("NightShiftHorrorFX", Enum.RenderPriority.Camera.Val
 	local isFlickeringOff = now < overloadFlickerEndClock
 
 	local hasHighBeam = localPlayer:GetAttribute("HasHighBeam") == true
-	if hasHighBeam ~= lastHasHighBeam then
+	if hasHighBeam ~= lastHasHighBeam or currentGraphicsQuality ~= lastAppliedLightQuality then
 		lastHasHighBeam = hasHighBeam
-		spotLight.Range = if hasHighBeam then 74 else 54
-		spotLight.Brightness = if hasHighBeam then 3.5 else 2.6
-		spotLight.Angle = if hasHighBeam then 56 else 48
+		lastAppliedLightQuality = currentGraphicsQuality
+		if currentGraphicsQuality == 1 then
+			spotLight.Range = if hasHighBeam then 74 else 54
+			spotLight.Brightness = if hasHighBeam then 3.5 else 2.75
+			spotLight.Angle = if hasHighBeam then 56 else 50
+		elseif currentGraphicsQuality == 2 then
+			spotLight.Range = if hasHighBeam then 74 else 54
+			spotLight.Brightness = if hasHighBeam then 3.5 else 2.6
+			spotLight.Angle = if hasHighBeam then 56 else 48
+		else
+			spotLight.Range = if hasHighBeam then 76 else 56
+			spotLight.Brightness = if hasHighBeam then 3.6 else 2.75
+			spotLight.Angle = if hasHighBeam then 56 else 48
+		end
 	end
 	local shouldEnableLight = isLightOn
 		and (not isHiding)
@@ -11348,7 +11482,11 @@ RunService:BindToRenderStep("NightShiftHorrorFX", Enum.RenderPriority.Camera.Val
 	elseif currentStalkerDist and currentStalkerDist < 30 then
 		local closeness = math.clamp(1 - (currentStalkerDist / 30), 0, 1)
 		local beat = math.abs(math.sin(now * (4 + closeness * 6)))
-		redPulse.BackgroundTransparency = 1 - (closeness * 0.32 * beat)
+		local pulseStrength = if currentGraphicsQuality == 1
+			then 0.24
+			elseif currentGraphicsQuality == 2 then 0.32
+			else 0.42
+		redPulse.BackgroundTransparency = 1 - (closeness * pulseStrength * beat)
 	elseif redPulse.BackgroundTransparency ~= 1 then
 		redPulse.BackgroundTransparency = 1
 	end
@@ -12991,20 +13129,88 @@ btnBgmUp.Parent = bgmRow
 roundCorner(btnBgmUp, 7)
 
 local btnCameraShake = makeSettingsToggleBtn(140, L("BtnShakeOn"), Color3.fromRGB(48, 66, 86))
-local btnLowSpec = makeSettingsToggleBtn(188, L("SettingLowSpecOff"), Color3.fromRGB(52, 58, 72))
+
+local graphicsRow = Instance.new("Frame")
+graphicsRow.Name = "GraphicsQualityRow"
+graphicsRow.Position = UDim2.fromOffset(14, 188)
+graphicsRow.Size = UDim2.new(1, -28, 0, 38)
+graphicsRow.BackgroundColor3 = Color3.fromRGB(24, 30, 40)
+graphicsRow.ZIndex = 11
+graphicsRow.Parent = settingsModal
+roundCorner(graphicsRow, 8)
+
+local graphicsLabel = Instance.new("TextLabel")
+graphicsLabel.Position = UDim2.fromOffset(12, 0)
+graphicsLabel.Size = UDim2.new(1, -284, 1, 0)
+graphicsLabel.BackgroundTransparency = 1
+graphicsLabel.Font = Enum.Font.GothamBold
+graphicsLabel.TextSize = 12
+graphicsLabel.TextXAlignment = Enum.TextXAlignment.Left
+graphicsLabel.TextTruncate = Enum.TextTruncate.AtEnd
+graphicsLabel.TextColor3 = Color3.fromRGB(230, 242, 255)
+graphicsLabel.Text = L("SettingGraphicsLabel")
+graphicsLabel.ZIndex = 12
+graphicsLabel.Parent = graphicsRow
+
+local function makeGraphicsLevelBtn(name: string, rightOffset: number, width: number, text: string): TextButton
+	local b = Instance.new("TextButton")
+	b.Name = name
+	b.AnchorPoint = Vector2.new(1, 0.5)
+	b.Position = UDim2.new(1, rightOffset, 0.5, 0)
+	b.Size = UDim2.fromOffset(width, 28)
+	b.BackgroundColor3 = Color3.fromRGB(52, 58, 72)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 11
+	b.TextColor3 = Color3.fromRGB(185, 198, 215)
+	b.Text = text
+	b.ZIndex = 12
+	b.Parent = graphicsRow
+	roundCorner(b, 7)
+	return b
+end
+
+local btnGfxLow = makeGraphicsLevelBtn("GraphicsLowBtn", -190, 76, L("GraphicsLow"))
+local btnGfxMed = makeGraphicsLevelBtn("GraphicsMedBtn", -90, 94, L("GraphicsMedium"))
+local btnGfxHigh = makeGraphicsLevelBtn("GraphicsHighBtn", -8, 76, L("GraphicsHigh"))
+
 local btnLanguage = makeSettingsToggleBtn(236, L("LangBtn"), Color3.fromRGB(42, 82, 118))
 
 local sfxVolumeVal = 1.0
 local bgmVolumeVal = 0.7
+local graphicsQualityVal = 2
 local lowSpecVal = false
+local lastSettingsPushClock = 0
+local pendingSettingsPushSeq = 0
 
-local function pushSettingsToServer()
+local function sendSettingsPayloadNow()
+	lastSettingsPushClock = os.clock()
 	RemotesInit.GetEvent("UpdateSettingsRequest"):FireServer({
 		SfxVolume = sfxVolumeVal,
 		CameraShake = localPlayer:GetAttribute("CameraShakeEnabled") ~= false,
 		LowSpecMode = lowSpecVal,
+		GraphicsQuality = graphicsQualityVal,
 		Language = currentLang,
 	})
+end
+
+local function pushSettingsToServer()
+	pendingSettingsPushSeq += 1
+	local seq = pendingSettingsPushSeq
+	local elapsed = os.clock() - lastSettingsPushClock
+	if elapsed >= 0.5 then
+		sendSettingsPayloadNow()
+	else
+		task.delay(0.52 - elapsed, function()
+			if pendingSettingsPushSeq == seq then
+				sendSettingsPayloadNow()
+			end
+		end)
+	end
+end
+
+local function styleGraphicsBtn(btn: TextButton, selected: boolean, activeColor: Color3)
+	btn.BackgroundColor3 = if selected then activeColor else Color3.fromRGB(52, 58, 72)
+	btn.TextColor3 = if selected then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(185, 198, 215)
 end
 
 local function refreshSettingsButtons()
@@ -13015,8 +13221,13 @@ local function refreshSettingsButtons()
 	local shakeOn = localPlayer:GetAttribute("CameraShakeEnabled") ~= false
 	btnCameraShake.Text = if shakeOn then L("BtnShakeOn") else L("BtnShakeOff")
 	btnCameraShake.BackgroundColor3 = if shakeOn then Color3.fromRGB(48, 78, 96) else Color3.fromRGB(46, 50, 62)
-	btnLowSpec.Text = if lowSpecVal then L("SettingLowSpecOn") else L("SettingLowSpecOff")
-	btnLowSpec.BackgroundColor3 = if lowSpecVal then Color3.fromRGB(40, 138, 92) else Color3.fromRGB(52, 58, 72)
+	graphicsLabel.Text = L("SettingGraphicsLabel")
+	btnGfxLow.Text = L("GraphicsLow")
+	btnGfxMed.Text = L("GraphicsMedium")
+	btnGfxHigh.Text = L("GraphicsHigh")
+	styleGraphicsBtn(btnGfxLow, graphicsQualityVal == 1, Color3.fromRGB(40, 145, 98))
+	styleGraphicsBtn(btnGfxMed, graphicsQualityVal == 2, Color3.fromRGB(45, 130, 185))
+	styleGraphicsBtn(btnGfxHigh, graphicsQualityVal == 3, Color3.fromRGB(185, 120, 38))
 	btnLanguage.Text = L("LangBtn")
 end
 
@@ -13046,11 +13257,31 @@ btnBgmUp.Activated:Connect(function()
 	refreshSettingsButtons()
 end)
 
-btnLowSpec.Activated:Connect(function()
-	lowSpecVal = not lowSpecVal
+local function setGraphicsQuality(level: number)
+	if level ~= 1 and level ~= 2 and level ~= 3 then
+		return
+	end
+	if graphicsQualityVal == level then
+		return
+	end
+	graphicsQualityVal = level
+	lowSpecVal = level == 1
+	localPlayer:SetAttribute("GraphicsQuality", graphicsQualityVal)
 	localPlayer:SetAttribute("LowSpecMode", lowSpecVal)
 	refreshSettingsButtons()
 	pushSettingsToServer()
+end
+
+btnGfxLow.Activated:Connect(function()
+	setGraphicsQuality(1)
+end)
+
+btnGfxMed.Activated:Connect(function()
+	setGraphicsQuality(2)
+end)
+
+btnGfxHigh.Activated:Connect(function()
+	setGraphicsQuality(3)
 end)
 
 -- Modal 5 (CHỈ HIỆN TRONG ROBLOX STUDIO): Công cụ QA Test Nhanh 40 Dị Thường / Blackout / 03:00 AM / 06:00 AM
@@ -14459,8 +14690,18 @@ RemotesInit.GetEvent("PlayerPerksSync").OnClientEvent:Connect(function(perks: { 
 		if typeof(s.CameraShake) == "boolean" then
 			localPlayer:SetAttribute("CameraShakeEnabled", s.CameraShake)
 		end
-		if typeof(s.LowSpecMode) == "boolean" then
+		if typeof(s.GraphicsQuality) == "number" then
+			local gq = math.floor(s.GraphicsQuality + 0.5)
+			if gq == 1 or gq == 2 or gq == 3 then
+				graphicsQualityVal = gq
+				lowSpecVal = gq == 1
+				localPlayer:SetAttribute("GraphicsQuality", graphicsQualityVal)
+				localPlayer:SetAttribute("LowSpecMode", lowSpecVal)
+			end
+		elseif typeof(s.LowSpecMode) == "boolean" then
 			lowSpecVal = s.LowSpecMode
+			graphicsQualityVal = if lowSpecVal then 1 else 2
+			localPlayer:SetAttribute("GraphicsQuality", graphicsQualityVal)
 			localPlayer:SetAttribute("LowSpecMode", lowSpecVal)
 		end
 		if s.Language == "vi" or s.Language == "en" then

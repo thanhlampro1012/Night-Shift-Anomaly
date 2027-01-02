@@ -137,6 +137,10 @@ end
 if localPlayer:GetAttribute("LowSpecMode") == nil then
 	localPlayer:SetAttribute("LowSpecMode", false)
 end
+if localPlayer:GetAttribute("GraphicsQuality") == nil then
+	local initLow = localPlayer:GetAttribute("LowSpecMode") == true
+	localPlayer:SetAttribute("GraphicsQuality", if initLow then 1 else 2)
+end
 
 local bgmGroup = Instance.new("SoundGroup")
 bgmGroup.Name = "NSA_BGM"
@@ -222,38 +226,111 @@ local function applyStoreAudioScale()
 	end
 end
 
-local function applyLowSpecDescendant(desc: Instance, lowSpec: boolean)
-	if desc:IsA("PointLight") then
-		if desc.Name == "DecorLight" or desc.Name == "LeaderboardDecorLight" then
-			desc.Enabled = not lowSpec
+local currentGraphicsQuality = 2
+local lastAppliedLightQuality = -1
+
+local function getGraphicsQuality(): number
+	local rawQ = localPlayer:GetAttribute("GraphicsQuality")
+	if typeof(rawQ) == "number" then
+		local q = math.floor(rawQ + 0.5)
+		if q == 1 or q == 2 or q == 3 then
+			return q
 		end
-	elseif desc:IsA("ParticleEmitter") then
-		if desc.Name == "NightRainParticles" then
-			desc.Enabled = not lowSpec
+	end
+	if localPlayer:GetAttribute("LowSpecMode") == true then
+		return 1
+	end
+	return 2
+end
+
+local function scaleParticleEmitter(pe: ParticleEmitter, quality: number)
+	local origRate = pe:GetAttribute("ClientOrigRate")
+	if typeof(origRate) ~= "number" then
+		pe:SetAttribute("ClientOrigRate", pe.Rate)
+		origRate = pe.Rate
+	end
+	local baseRate = origRate :: number
+	if quality == 1 then
+		if pe.Name == "NightRainParticles" then
+			pe.Rate = 0
+			pe.Enabled = false
+		else
+			local lowRate = math.floor(baseRate * 0.25)
+			pe.Rate = lowRate
+			pe.Enabled = lowRate > 0
 		end
+	elseif quality == 2 then
+		pe.Rate = math.max(1, math.floor(baseRate * 0.6))
+		pe.Enabled = true
+	else
+		pe.Rate = baseRate
+		pe.Enabled = true
 	end
 end
 
-local function applyLowSpecGraphics()
-	local lowSpec = localPlayer:GetAttribute("LowSpecMode") == true
-	Lighting.GlobalShadows = not lowSpec
-	spotLight.Shadows = not lowSpec
+local function applyGraphicsDescendant(desc: Instance, quality: number)
+	if desc:IsA("PointLight") then
+		if desc.Name == "DecorLight" or desc.Name == "LeaderboardDecorLight" or desc.Name == "QueueDecorLight" then
+			desc.Enabled = quality >= 2
+		end
+	elseif desc:IsA("ParticleEmitter") then
+		scaleParticleEmitter(desc, quality)
+	end
+end
+
+local function applyGraphicsQuality()
+	local quality = getGraphicsQuality()
+	currentGraphicsQuality = quality
+
+	-- 1 (Low): tat GlobalShadows & bong den pin nhung van giu den pin sang ro de soi di thuong
+	-- 2 (Medium): can bang, bat GlobalShadows, tat bong dong den pin, hieu ung vua phai
+	-- 3 (High): bat day du GlobalShadows, bong den pin, Bloom & hieu ung kinh di toi da
+	Lighting.GlobalShadows = quality >= 2
+	spotLight.Shadows = quality >= 3
+
 	local bloom = Lighting:FindFirstChild("NightShiftBloom")
 	if bloom and bloom:IsA("BloomEffect") then
-		bloom.Enabled = not lowSpec
+		if quality == 1 then
+			bloom.Enabled = false
+		elseif quality == 2 then
+			bloom.Enabled = true
+			bloom.Intensity = 0.18
+			bloom.Size = 14
+		else
+			bloom.Enabled = true
+			bloom.Intensity = 0.34
+			bloom.Size = 22
+		end
 	end
+
+	local cc = Lighting:FindFirstChildOfClass("ColorCorrectionEffect")
+	if cc then
+		if quality == 1 then
+			cc.Enabled = false
+		elseif quality == 2 then
+			cc.Enabled = true
+			cc.Contrast = 0.12
+			cc.Saturation = -0.10
+		else
+			cc.Enabled = true
+			cc.Contrast = 0.18
+			cc.Saturation = -0.16
+		end
+	end
+
 	local store = Workspace:FindFirstChild("ConvenienceStore")
-	local structure = if store then store:FindFirstChild("Structure") else nil
-	if structure then
-		for _, desc in ipairs(structure:GetDescendants()) do
-			applyLowSpecDescendant(desc, lowSpec)
+	if store then
+		for _, desc in ipairs(store:GetDescendants()) do
+			applyGraphicsDescendant(desc, quality)
 		end
 	end
 	local stalker = Workspace:FindFirstChild("NightShiftStalker")
-	local stalkerTorso = if stalker then stalker:FindFirstChild("StalkerTorso") else nil
-	local mist = if stalkerTorso then stalkerTorso:FindFirstChild("StalkerShadowMist") else nil
-	if mist and mist:IsA("ParticleEmitter") then
-		mist.Enabled = not lowSpec
+	if stalker then
+		for _, desc in ipairs(stalker:GetDescendants()) do
+			if desc:IsA("ParticleEmitter") then
+				scaleParticleEmitter(desc, quality)
+			end
+		end
 	end
 end
 
@@ -267,7 +344,8 @@ local function applyFlashlightSkinColor()
 end
 
 localPlayer:GetAttributeChangedSignal("SfxVolumeScale"):Connect(applyStoreAudioScale)
-localPlayer:GetAttributeChangedSignal("LowSpecMode"):Connect(applyLowSpecGraphics)
+localPlayer:GetAttributeChangedSignal("GraphicsQuality"):Connect(applyGraphicsQuality)
+localPlayer:GetAttributeChangedSignal("LowSpecMode"):Connect(applyGraphicsQuality)
 localPlayer:GetAttributeChangedSignal("FlashlightSkinId"):Connect(applyFlashlightSkinColor)
 localPlayer:GetAttributeChangedSignal("FlashlightOn"):Connect(function()
 	local rawScale = localPlayer:GetAttribute("SfxVolumeScale")
@@ -279,25 +357,31 @@ localPlayer:GetAttributeChangedSignal("FlashlightOn"):Connect(function()
 	end
 end)
 
+Lighting.ChildAdded:Connect(function(child: Instance)
+	if child:IsA("BloomEffect") or child:IsA("ColorCorrectionEffect") then
+		task.defer(applyGraphicsQuality)
+	end
+end)
+
 Workspace.ChildAdded:Connect(function(child: Instance)
 	if child.Name == "NightShiftStalker" then
 		task.defer(applyStoreAudioScale)
-		task.defer(applyLowSpecGraphics)
+		task.defer(applyGraphicsQuality)
 	end
 end)
+
+applyGraphicsQuality()
+applyFlashlightSkinColor()
 
 task.spawn(function()
 	local store = Workspace:WaitForChild("ConvenienceStore", 15)
 	if store then
-		local structure = store:WaitForChild("Structure", 10)
-		if structure then
-			structure.DescendantAdded:Connect(function(desc: Instance)
-				applyLowSpecDescendant(desc, localPlayer:GetAttribute("LowSpecMode") == true)
-			end)
-		end
+		store.DescendantAdded:Connect(function(desc: Instance)
+			applyGraphicsDescendant(desc, getGraphicsQuality())
+		end)
 	end
 	applyStoreAudioScale()
-	applyLowSpecGraphics()
+	applyGraphicsQuality()
 	applyFlashlightSkinColor()
 end)
 
@@ -377,11 +461,22 @@ RunService:BindToRenderStep("NightShiftHorrorFX", Enum.RenderPriority.Camera.Val
 	local isFlickeringOff = now < overloadFlickerEndClock
 
 	local hasHighBeam = localPlayer:GetAttribute("HasHighBeam") == true
-	if hasHighBeam ~= lastHasHighBeam then
+	if hasHighBeam ~= lastHasHighBeam or currentGraphicsQuality ~= lastAppliedLightQuality then
 		lastHasHighBeam = hasHighBeam
-		spotLight.Range = if hasHighBeam then 74 else 54
-		spotLight.Brightness = if hasHighBeam then 3.5 else 2.6
-		spotLight.Angle = if hasHighBeam then 56 else 48
+		lastAppliedLightQuality = currentGraphicsQuality
+		if currentGraphicsQuality == 1 then
+			spotLight.Range = if hasHighBeam then 74 else 54
+			spotLight.Brightness = if hasHighBeam then 3.5 else 2.75
+			spotLight.Angle = if hasHighBeam then 56 else 50
+		elseif currentGraphicsQuality == 2 then
+			spotLight.Range = if hasHighBeam then 74 else 54
+			spotLight.Brightness = if hasHighBeam then 3.5 else 2.6
+			spotLight.Angle = if hasHighBeam then 56 else 48
+		else
+			spotLight.Range = if hasHighBeam then 76 else 56
+			spotLight.Brightness = if hasHighBeam then 3.6 else 2.75
+			spotLight.Angle = if hasHighBeam then 56 else 48
+		end
 	end
 	local shouldEnableLight = isLightOn
 		and (not isHiding)
@@ -478,7 +573,11 @@ RunService:BindToRenderStep("NightShiftHorrorFX", Enum.RenderPriority.Camera.Val
 	elseif currentStalkerDist and currentStalkerDist < 30 then
 		local closeness = math.clamp(1 - (currentStalkerDist / 30), 0, 1)
 		local beat = math.abs(math.sin(now * (4 + closeness * 6)))
-		redPulse.BackgroundTransparency = 1 - (closeness * 0.32 * beat)
+		local pulseStrength = if currentGraphicsQuality == 1
+			then 0.24
+			elseif currentGraphicsQuality == 2 then 0.32
+			else 0.42
+		redPulse.BackgroundTransparency = 1 - (closeness * pulseStrength * beat)
 	elseif redPulse.BackgroundTransparency ~= 1 then
 		redPulse.BackgroundTransparency = 1
 	end
